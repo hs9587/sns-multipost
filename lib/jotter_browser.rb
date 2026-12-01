@@ -854,7 +854,8 @@ module SnsMultipost
 
       name = safe_evaluate(ACCOUNT_NAME_JS)
       unless name
-        unless safe_evaluate(OPEN_ACCOUNT_JS)
+        status("Jotter: アカウント設定の表示を待機")
+        unless wait_for(timeout: @auth_timeout) { safe_evaluate(OPEN_ACCOUNT_JS) }
           status("Jotter: アカウント設定を開けません")
           return false
         end

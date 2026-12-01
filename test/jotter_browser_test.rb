@@ -41,7 +41,7 @@ class JotterBrowserTest < Minitest::Test
                     account_requires_home_reset: false,
                     partial_home_session_after_account: false,
                     loading_home_once: false, wallet_zero_reads: 0,
-                    composer_open_failures: 0)
+                    composer_open_failures: 0, account_open_failures: 0)
       @wrong_account_once = wrong_account_once
       @confirm_post = confirm_post
       @hide_browser_id = hide_browser_id
@@ -55,6 +55,7 @@ class JotterBrowserTest < Minitest::Test
       @loading_home_once = loading_home_once
       @wallet_zero_reads = wallet_zero_reads
       @composer_open_failures = composer_open_failures
+      @account_open_failures = account_open_failures
       @home_reset = false
       @goto_count = 0
       @account_open = false
@@ -92,6 +93,10 @@ class JotterBrowserTest < Minitest::Test
           { "ready" => true, "sessionReady" => true }
         end
       when SnsMultipost::JotterBrowser::OPEN_ACCOUNT_JS
+        if @account_open_failures.positive?
+          @account_open_failures -= 1
+          return false
+        end
         @account_open = true
         @account_was_opened = true
       when SnsMultipost::JotterBrowser::ACCOUNT_NAME_JS
@@ -262,6 +267,29 @@ class JotterBrowserTest < Minitest::Test
     assert_equal true, result["hasEditor"]
     assert_equal true, result["hasSubmit"]
     assert_equal true, result["hasPublic"]
+  end
+
+  def test_smoke_waits_for_account_button_while_home_ui_is_redrawing
+    browser = FakeBrowser.new(account_open_failures: 3)
+    messages = []
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      account_name: "hs9587",
+      browser: browser,
+      timeout: 0,
+      auth_timeout: 1,
+      confirmation_timeout: 0,
+      wallet_browser_id_timeout: 0,
+      savepoint_settle_seconds: 0,
+      sleeper: ->(_seconds) {},
+      logger: ->(message) { messages << message })
+
+    result = jotter.smoke
+
+    assert_equal true, result["hasEditor"]
+    assert_includes messages, "Jotter: アカウント設定の表示を待機"
+    assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
+    refute_includes messages, "Jotter: アカウント設定を開けません"
   end
 
   def test_smoke_reloads_home_when_account_panel_remains_open
