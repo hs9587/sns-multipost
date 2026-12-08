@@ -797,7 +797,7 @@ module SnsMultipost
           status("Jotter: ログイン済み画面からホームを再表示")
         end
         @sleeper.call(1)
-        next unless correct_account?
+        next unless correct_account?(reload_on_unavailable: true)
 
         home_ready = return_to_home
         if home_ready
@@ -849,17 +849,16 @@ module SnsMultipost
       !!opened
     end
 
-    def correct_account?
+    def correct_account?(reload_on_unavailable: false)
       return true if @account_name.empty?
 
-      name = safe_evaluate(ACCOUNT_NAME_JS)
-      unless name
-        status("Jotter: アカウント設定の表示を待機")
-        unless wait_for(timeout: @auth_timeout) { safe_evaluate(OPEN_ACCOUNT_JS) }
-          status("Jotter: アカウント設定を開けません")
-          return false
-        end
-        name = wait_for(timeout: @auth_timeout) { safe_evaluate(ACCOUNT_NAME_JS) }
+      name = read_account_name
+      if !name && reload_on_unavailable
+        status("Jotter: アカウントUI未表示のためホームを再読込")
+        return false unless reload_authenticated_home
+
+        status("Jotter: ホーム再読込後にアカウントを再確認")
+        name = read_account_name
       end
       unless name
         status("Jotter: アカウント表示名を確認できません")
@@ -872,6 +871,18 @@ module SnsMultipost
         status("Jotter: 別のアカウントが復元されたため再試行")
         false
       end
+    end
+
+    def read_account_name
+      name = safe_evaluate(ACCOUNT_NAME_JS)
+      return name if name
+
+      status("Jotter: アカウント設定の表示を待機")
+      unless wait_for(timeout: @auth_timeout) { safe_evaluate(OPEN_ACCOUNT_JS) }
+        status("Jotter: アカウント設定を開けません")
+        return nil
+      end
+      wait_for(timeout: @auth_timeout) { safe_evaluate(ACCOUNT_NAME_JS) }
     end
 
     def return_to_home

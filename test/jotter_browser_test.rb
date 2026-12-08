@@ -39,6 +39,7 @@ class JotterBrowserTest < Minitest::Test
                     home_requires_reset: false, confirmation_steps: 1, post_detail: true,
                     stale_actions: [], savepoint_account_panel: false,
                     account_requires_home_reset: false,
+                    account_open_requires_home_reset: false,
                     partial_home_session_after_account: false,
                     loading_home_once: false, wallet_zero_reads: 0,
                     composer_open_failures: 0, account_open_failures: 0)
@@ -51,6 +52,7 @@ class JotterBrowserTest < Minitest::Test
       @stale_actions = stale_actions.dup
       @savepoint_account_panel = savepoint_account_panel
       @account_requires_home_reset = account_requires_home_reset
+      @account_open_requires_home_reset = account_open_requires_home_reset
       @partial_home_session_after_account = partial_home_session_after_account
       @loading_home_once = loading_home_once
       @wallet_zero_reads = wallet_zero_reads
@@ -93,6 +95,7 @@ class JotterBrowserTest < Minitest::Test
           { "ready" => true, "sessionReady" => true }
         end
       when SnsMultipost::JotterBrowser::OPEN_ACCOUNT_JS
+        return false if @account_open_requires_home_reset && !@home_reset
         if @account_open_failures.positive?
           @account_open_failures -= 1
           return false
@@ -290,6 +293,19 @@ class JotterBrowserTest < Minitest::Test
     assert_includes messages, "Jotter: アカウント設定の表示を待機"
     assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
     refute_includes messages, "Jotter: アカウント設定を開けません"
+  end
+
+  def test_smoke_reloads_home_when_account_button_remains_unavailable
+    browser = FakeBrowser.new(account_open_requires_home_reset: true)
+    messages = []
+    jotter = client(browser, logger: ->(message) { messages << message })
+
+    result = jotter.smoke
+
+    assert_equal true, result["hasEditor"]
+    assert_includes messages, "Jotter: アカウントUI未表示のためホームを再読込"
+    assert_includes messages, "Jotter: ホーム再読込後にアカウントを再確認"
+    assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
   end
 
   def test_smoke_reloads_home_when_account_panel_remains_open
