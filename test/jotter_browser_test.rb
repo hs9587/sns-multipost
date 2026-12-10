@@ -42,7 +42,8 @@ class JotterBrowserTest < Minitest::Test
                     account_open_requires_home_reset: false,
                     partial_home_session_after_account: false,
                     loading_home_once: false, wallet_zero_reads: 0,
-                    composer_open_failures: 0, account_open_failures: 0)
+                    composer_open_failures: 0, account_open_failures: 0,
+                    network_tree_account_name: nil)
       @wrong_account_once = wrong_account_once
       @confirm_post = confirm_post
       @hide_browser_id = hide_browser_id
@@ -58,6 +59,7 @@ class JotterBrowserTest < Minitest::Test
       @wallet_zero_reads = wallet_zero_reads
       @composer_open_failures = composer_open_failures
       @account_open_failures = account_open_failures
+      @network_tree_account_name = network_tree_account_name
       @home_reset = false
       @goto_count = 0
       @account_open = false
@@ -103,6 +105,7 @@ class JotterBrowserTest < Minitest::Test
         @account_open = true
         @account_was_opened = true
       when SnsMultipost::JotterBrowser::ACCOUNT_NAME_JS
+        return @network_tree_account_name if @network_tree_account_name
         return nil if @account_requires_home_reset && !@home_reset
         return nil unless @account_open || @savepoint_account_panel
         if @wrong_account_once && @goto_count < 2
@@ -306,6 +309,26 @@ class JotterBrowserTest < Minitest::Test
     assert_includes messages, "Jotter: アカウントUI未表示のためホームを再読込"
     assert_includes messages, "Jotter: ホーム再読込後にアカウントを再確認"
     assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
+  end
+
+  def test_smoke_accepts_expected_account_from_network_tree
+    browser = FakeBrowser.new(
+      savepoint_account_panel: true,
+      network_tree_account_name: "hs9587")
+    messages = []
+
+    result = client(browser, logger: ->(message) { messages << message }).smoke
+
+    assert_equal true, result["hasEditor"]
+    assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
+    refute_includes messages, "Jotter: アカウント設定の表示を待機"
+  end
+
+  def test_account_name_script_reads_current_network_tree_user
+    script = SnsMultipost::JotterBrowser::ACCOUNT_NAME_JS
+
+    assert_includes script, "\\(You\\)"
+    assert_includes script, "match[1].trim()"
   end
 
   def test_smoke_reloads_home_when_account_panel_remains_open

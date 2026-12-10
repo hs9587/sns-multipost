@@ -86,7 +86,13 @@ module SnsMultipost
         const named = inputs.find((node) => node.labels &&
           Array.from(node.labels).some((label) => label.textContent.trim() === 'Name'));
         const candidate = named || inputs.find((node) => node.placeholder && !node.closest('nav'));
-        return candidate ? candidate.value : null;
+        if (candidate) return candidate.value;
+
+        const lines = (document.body?.innerText || '')
+          .split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const current = lines.find((line) => /\(You\)\s*$/.test(line));
+        const match = current && current.match(/^(.+?)\s+@\S+.*\(You\)\s*$/);
+        return match ? match[1].trim() : null;
       })()
     JS
 
