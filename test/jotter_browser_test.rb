@@ -265,6 +265,37 @@ class JotterBrowserTest < Minitest::Test
     assert_equal "Jotter用Chromeの起動を確認できません", error.message
   end
 
+  def test_smoke_restarts_owned_chrome_after_startup_timeout
+    browser = FakeBrowser.new
+    messages = []
+    launches = 0
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      account_name: "hs9587",
+      timeout: 0,
+      auth_timeout: 0,
+      confirmation_timeout: 0,
+      wallet_browser_id_timeout: 0,
+      savepoint_settle_seconds: 0,
+      logger: ->(message) { messages << message },
+      sleeper: ->(_seconds) {})
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches += 1
+      if launches == 1
+        raise SnsMultipost::DeferredRetryError, "Jotter用Chromeの起動を確認できません"
+      end
+
+      instance_variable_set(:@browser, browser)
+    end
+
+    result = jotter.smoke
+
+    assert_equal 2, launches
+    assert_equal true, result["hasEditor"]
+    assert_includes messages, "Jotter: 専用Chromeの起動を確認できないため再起動"
+    assert_includes messages, "Jotter: セーブポイント復元を試行 2/4"
+  end
+
   def test_smoke_retries_until_expected_account_and_opens_public_composer
     browser = FakeBrowser.new(wrong_account_once: true)
     result = client(browser).smoke

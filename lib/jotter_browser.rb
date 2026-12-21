@@ -760,7 +760,14 @@ module SnsMultipost
       SAVEPOINT_ATTEMPTS.times do |index|
         status("Jotter: セーブポイント復元を試行 #{index + 1}/#{SAVEPOINT_ATTEMPTS}")
         if @owns_browser
-          launch_uncontrolled_savepoint
+          begin
+            launch_uncontrolled_savepoint
+          rescue DeferredRetryError
+            raise if index == SAVEPOINT_ATTEMPTS - 1
+
+            status("Jotter: 専用Chromeの起動を確認できないため再起動")
+            next
+          end
         else
           goto_safely(@savepoint_url)
           status("Jotter: 暗号処理のため#{@savepoint_settle_seconds}秒間、画面へ触れずに待機")
