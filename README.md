@@ -168,6 +168,9 @@ Jotterは複数画像を指定しても先頭1枚だけを使う。画像選択�
 「要更新」に十分なDENがある場合はすぐ振替を勧めず、`jotter_wallet_hold` で専用Chromeを開いて
 マイニングが一区切りつき利用可能へ更新されるのを待つ。定期実行自体は長時間待たず、内訳と
 手動対応を示してジョブを `failed/` に残す。
+`jotter_wallet_hold` はEnterを押すまで共通の多重実行ロックを保持する。その間のWindows定期タスクは
+`watch` と `run_queue` を安全にスキップし、hold終了後の次回実行から再開するため、通常は事前の
+`task disable` と終了後の `task enable` は不要である。
 別ブラウザから専用Chromeへまとめて振り替える場合は `jotter_wallet_hold`、明示的に検証する場合は
 `jotter_wallet_verify` を使う。詳細は
 [Jotter画像投稿とDEN運用](docs/specs/2026-08-15-jotter-image-den.md) を参照。

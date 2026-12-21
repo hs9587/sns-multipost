@@ -208,6 +208,8 @@ class CliHelpTest < Minitest::Test
     assert_includes stdout, "手動DEN振替"
     assert_includes stdout, "Enterを押すまでChromeを保持"
     assert_includes stdout, "Windowsタスク"
+    assert_includes stdout, "task disableは不要"
+    assert_includes stdout, "共通ロック"
   end
 
   def test_jotter_wallet_verify_help_explains_verification_only
