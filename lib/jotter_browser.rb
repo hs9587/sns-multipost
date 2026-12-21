@@ -23,6 +23,7 @@ module SnsMultipost
     SAVEPOINT_ATTEMPTS = 4
     SAVEPOINT_SETTLE_SECONDS = 30
     AUTH_TIMEOUT = 40
+    CHROME_STARTUP_TIMEOUT = 30
 
     LOGGED_IN_JS = <<~'JS'.freeze
       (() => {
@@ -1018,10 +1019,14 @@ module SnsMultipost
       end
     end
 
-    def wait_for_debugger(port, monotonic_clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
-      deadline = monotonic_clock.call + 15
+    def wait_for_debugger(port,
+                          monotonic_clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
+                          process_status_probe: -> { chrome_process_exit_detail })
+      deadline = monotonic_clock.call + CHROME_STARTUP_TIMEOUT
       uri = URI("http://127.0.0.1:#{port}/json/version")
+      exit_detail = nil
       loop do
+        exit_detail ||= process_status_probe.call
         begin
           response = Net::HTTP.start(uri.host, uri.port, open_timeout: 1, read_timeout: 1) do |http|
             http.get(uri.request_uri)
@@ -1031,10 +1036,26 @@ module SnsMultipost
           # Chromeのデバッグポート起動待ち。
         end
         if monotonic_clock.call >= deadline
-          raise DeferredRetryError, "Jotter用Chromeの起動を確認できません"
+          detail = exit_detail || "Chromeプロセスは起動中"
+          raise DeferredRetryError, "Jotter用Chromeの起動を確認できません（#{detail}）"
         end
         @sleeper.call(0.2)
       end
+    end
+
+    def chrome_process_exit_detail
+      return unless @chrome_pid
+
+      result = Process.waitpid2(@chrome_pid, Process::WNOHANG)
+      return unless result
+
+      status = result.last
+      return "終了コード#{status.exitstatus}" if status.exited?
+      return "シグナル#{status.termsig}で終了" if status.signaled?
+
+      "起動直後に終了"
+    rescue Errno::ECHILD, Errno::ESRCH, Errno::EINVAL
+      nil
     end
 
     def close_owned_browser

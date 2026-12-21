@@ -256,13 +256,29 @@ class JotterBrowserTest < Minitest::Test
   def test_chrome_startup_timeout_is_safe_deferred_retry
     browser = FakeBrowser.new
     jotter = client(browser)
-    clock = [0, 16]
+    clock = [0, 31]
 
     error = assert_raises(SnsMultipost::DeferredRetryError) do
-      jotter.send(:wait_for_debugger, 65_535, monotonic_clock: -> { clock.shift || 16 })
+      jotter.send(:wait_for_debugger, 65_535, monotonic_clock: -> { clock.shift || 31 })
     end
 
-    assert_equal "Jotter用Chromeの起動を確認できません", error.message
+    assert_equal "Jotter用Chromeの起動を確認できません（Chromeプロセスは起動中）", error.message
+  end
+
+  def test_chrome_startup_timeout_reports_early_process_exit
+    browser = FakeBrowser.new
+    jotter = client(browser)
+    clock = [0, 31]
+
+    error = assert_raises(SnsMultipost::DeferredRetryError) do
+      jotter.send(
+        :wait_for_debugger,
+        65_535,
+        monotonic_clock: -> { clock.shift || 31 },
+        process_status_probe: -> { "終了コード7" })
+    end
+
+    assert_equal "Jotter用Chromeの起動を確認できません（終了コード7）", error.message
   end
 
   def test_smoke_restarts_owned_chrome_after_startup_timeout
