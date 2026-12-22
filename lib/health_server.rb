@@ -170,10 +170,9 @@ module SnsMultipost
         <h2>投稿タスク</h2>
         <dl>
           <dt>投稿スケジューラ状態</dt><dd>#{h(task_state(task))}</dd>
+          <dt>投稿スケジューラの次回実行</dt><dd>#{h(format_time(task["NextRunTime"]))}</dd>
           <dt>投稿スケジューラの前回実行</dt><dd>#{h(format_time(task["LastRunTime"]))}</dd>
           <dt>投稿スケジューラの前回結果</dt><dd>#{h(task_result(task))}</dd>
-          <dt>投稿スケジューラの次回実行</dt><dd>#{h(format_time(task["NextRunTime"]))}</dd>
-          <dt>Jotterウォレット常駐</dt><dd>#{h(jotter_hold_state(jotter_hold))}</dd>
           <dt>定期実行ラッパー最終</dt><dd>#{h(format_time(last_run["at"]))} / watch=#{h(last_run["watch_exit"])} run_queue=#{h(last_run["run_queue_exit"])} overall=#{h(last_run["overall_exit"])}</dd>
           <dt>最後に記録した異常</dt><dd>#{h(format_time(last_failure["at"]))}#{format_failure(last_failure)}</dd>
           <dt>done最新時刻</dt><dd>#{h(format_job_timestamp(jobs["latest_done_at"]))}</dd>
@@ -182,6 +181,9 @@ module SnsMultipost
         #{failed.empty? ? "" : "<ul>#{failed}</ul>"}
         #{failed_count.positive? ? "<p>再投稿する場合は、重複を避けるため投稿済みでないことを確認してから<code>retry</code>してください。</p>" : ""}
         #{deferred_count.positive? ? "<h3>自動再試行待ち: #{h(deferred_count)}件</h3><ul>#{deferred}</ul>" : ""}
+        <dl>
+          <dt>Jotterウォレット常駐</dt><dd>#{h(jotter_hold_state(jotter_hold))}</dd>
+        </dl>
         <h2>監視サーバー</h2>
         <dl>
           <dt>監視サーバー</dt><dd>#{h(server["selector"])} / #{h(server["resolved_ip"])}:#{h(server["port"])}</dd>

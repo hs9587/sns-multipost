@@ -90,6 +90,16 @@ class HealthServerTest < Minitest::Test
     assert_operator html.index("<dt>監視サーバー</dt>"), :<,
                     html.index("<dt>監視サーバー起動日時</dt>")
     assert_includes html, "performance.timeOrigin"
+    assert_operator html.index("投稿スケジューラ状態"), :<,
+                    html.index("投稿スケジューラの次回実行")
+    assert_operator html.index("投稿スケジューラの次回実行"), :<,
+                    html.index("投稿スケジューラの前回実行")
+    assert_operator html.index("投稿スケジューラの前回実行"), :<,
+                    html.index("投稿スケジューラの前回結果")
+    assert_operator html.index("done最新と同時刻以降のfailed"), :<,
+                    html.index("Jotterウォレット常駐")
+    assert_operator html.index("Jotterウォレット常駐"), :<,
+                    html.index("<h2>監視サーバー</h2>")
     nonce = response["Content-Security-Policy"][/script-src 'nonce-([^']+)'/, 1]
     refute_nil nonce
     assert_includes html, %Q{<script nonce="#{nonce}">}
