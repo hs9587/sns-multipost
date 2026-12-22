@@ -85,9 +85,9 @@ class CliHelpTest < Minitest::Test
     assert_includes stdout, "実行中の処理は強制終了しません"
     assert_includes stdout, "安全な自動再試行を待っているジョブ"
     assert_includes stdout, "--jotter-hold"
+    assert_includes stdout, "--no-jotter-hold"
     assert_includes stdout, "投稿時だけ停止して処理後に再開"
     assert_includes stdout, "再指定してください"
-    refute_includes stdout, "--no-jotter-hold"
   end
 
   def test_task_run_help_explains_exit_tracking
