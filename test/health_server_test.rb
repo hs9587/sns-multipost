@@ -20,7 +20,11 @@ class HealthServerTest < Minitest::Test
       "health_task" => { "registered" => true, "State" => "Ready" },
       "task" => { "State" => "Ready" }, "runner" => {},
       "jotter_hold" => { "enabled" => true, "running" => true },
-      "jobs" => { "latest_done" => nil, "recent_failed_count" => 0, "recent_failed" => [] },
+      "jobs" => {
+        "latest_done" => nil, "latest_done_at" => nil,
+        "recent_failed_count" => 0, "recent_failed" => [],
+        "deferred_count" => 0, "deferred" => []
+      },
       "request" => {
         "started_at" => "2026-09-26T08:00:00+09:00",
         "completed_at" => "2026-09-26T08:00:00+09:00",
@@ -60,13 +64,14 @@ class HealthServerTest < Minitest::Test
     assert_includes html, "<h2>投稿タスク</h2>"
     assert_includes html, "投稿スケジューラ状態"
     assert_includes html, "投稿スケジューラの前回実行"
+    assert_includes html, "投稿スケジューラの前回結果"
     assert_includes html, "投稿スケジューラの次回実行"
     assert_includes html, "Jotterウォレット常駐"
     assert_includes html, "稼働中"
-    assert_includes html, "投稿処理ラッパー最終"
-    assert_includes html, "投稿処理で最後に記録した異常"
-    assert_includes html, "完了した投稿ジョブの最新"
-    assert_includes html, "未処理の失敗ジョブ"
+    assert_includes html, "定期実行ラッパー最終"
+    assert_includes html, "最後に記録した異常"
+    assert_includes html, "done最新時刻"
+    assert_includes html, "done最新と同時刻以降のfailed"
     assert_includes html, "有効・待機中 (Ready)"
     assert_includes html, "<h2>監視サーバー</h2>"
     assert_includes html, "常時起動用スケジューラ"
@@ -153,8 +158,14 @@ class HealthServerTest < Minitest::Test
     @snapshot["status"] = "failed"
     @snapshot["jobs"] = {
       "latest_done" => "20260927-065502_tumblr_ok.json",
+      "latest_done_at" => "20260927-065502",
       "recent_failed_count" => 1,
-      "recent_failed" => ["20260927-065502_jotter_failed.json"]
+      "recent_failed" => ["20260927-065502_jotter_failed.json"],
+      "deferred_count" => 1,
+      "deferred" => [{
+        "name" => "20260927-070502_jotter_waiting.json",
+        "retry_after" => "2026-09-27T07:35:02+09:00"
+      }]
     }
     SnsMultipost::HealthSnapshotCache.save(@root, @snapshot)
 
@@ -163,6 +174,10 @@ class HealthServerTest < Minitest::Test
     assert_includes html, "未処理の失敗記録があります（1件）"
     assert_includes html, "再投稿する場合は、重複を避けるため投稿済みでないことを確認してから"
     assert_includes html, "<code>retry</code>してください。"
+    assert_includes html, "2026年9月27日 6:55:02"
+    assert_includes html, "自動再試行待ち: 1件"
+    assert_includes html, "20260927-070502_jotter_waiting.json"
+    assert_includes html, "2026年9月27日 7:35:02以降"
     refute_includes html, "確認が必要"
   end
 end

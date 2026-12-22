@@ -141,6 +141,10 @@ module SnsMultipost
       request = snapshot.fetch("request")
       failed = jobs.fetch("recent_failed").map { |name| "<li>#{h(name)}</li>" }.join
       failed_count = jobs.fetch("recent_failed_count")
+      deferred = jobs.fetch("deferred", []).map do |job|
+        "<li>#{h(job['name'])}（#{h(format_time(job['retry_after']))}以降）</li>"
+      end.join
+      deferred_count = jobs.fetch("deferred_count", 0)
       last_run = runner["last_run"] || {}
       last_failure = runner["last_failure"] || {}
       <<~HTML
@@ -167,15 +171,17 @@ module SnsMultipost
         <dl>
           <dt>投稿スケジューラ状態</dt><dd>#{h(task_state(task))}</dd>
           <dt>投稿スケジューラの前回実行</dt><dd>#{h(format_time(task["LastRunTime"]))}</dd>
+          <dt>投稿スケジューラの前回結果</dt><dd>#{h(task_result(task))}</dd>
           <dt>投稿スケジューラの次回実行</dt><dd>#{h(format_time(task["NextRunTime"]))}</dd>
           <dt>Jotterウォレット常駐</dt><dd>#{h(jotter_hold_state(jotter_hold))}</dd>
-          <dt>投稿処理ラッパー最終</dt><dd>#{h(format_time(last_run["at"]))} / watch=#{h(last_run["watch_exit"])} run_queue=#{h(last_run["run_queue_exit"])} overall=#{h(last_run["overall_exit"])}</dd>
-          <dt>投稿処理で最後に記録した異常</dt><dd>#{h(format_time(last_failure["at"]))}#{format_failure(last_failure)}</dd>
-          <dt>完了した投稿ジョブの最新</dt><dd>#{h(jobs["latest_done"] || "なし")}</dd>
-          <dt>未処理の失敗ジョブ</dt><dd>#{h(jobs["recent_failed_count"])}件</dd>
+          <dt>定期実行ラッパー最終</dt><dd>#{h(format_time(last_run["at"]))} / watch=#{h(last_run["watch_exit"])} run_queue=#{h(last_run["run_queue_exit"])} overall=#{h(last_run["overall_exit"])}</dd>
+          <dt>最後に記録した異常</dt><dd>#{h(format_time(last_failure["at"]))}#{format_failure(last_failure)}</dd>
+          <dt>done最新時刻</dt><dd>#{h(format_job_timestamp(jobs["latest_done_at"]))}</dd>
+          <dt>done最新と同時刻以降のfailed</dt><dd>#{h(failed_count)}件（保留分を含む・自動判定ではありません）</dd>
         </dl>
         #{failed.empty? ? "" : "<ul>#{failed}</ul>"}
         #{failed_count.positive? ? "<p>再投稿する場合は、重複を避けるため投稿済みでないことを確認してから<code>retry</code>してください。</p>" : ""}
+        #{deferred_count.positive? ? "<h3>自動再試行待ち: #{h(deferred_count)}件</h3><ul>#{deferred}</ul>" : ""}
         <h2>監視サーバー</h2>
         <dl>
           <dt>監視サーバー</dt><dd>#{h(server["selector"])} / #{h(server["resolved_ip"])}:#{h(server["port"])}</dd>
@@ -231,6 +237,14 @@ module SnsMultipost
       state.empty? ? label : "#{label} (#{state})"
     end
 
+    def task_result(task)
+      return "なし" if task["LastTaskResult"].nil?
+
+      TaskStatus.format_result(task["LastTaskResult"])
+    rescue ArgumentError, TypeError
+      task["LastTaskResult"].to_s
+    end
+
     def health_task_state(task)
       return "確認できません: #{task['error']}" if task["error"]
       return "未登録" if task["registered"] == false
@@ -256,6 +270,14 @@ module SnsMultipost
       return "なし" if value.nil? || value.to_s.empty?
 
       Time.iso8601(value.to_s).strftime("%Y年%-m月%-d日 %-H:%M:%S")
+    rescue ArgumentError
+      value.to_s
+    end
+
+    def format_job_timestamp(value)
+      return "なし" if value.nil? || value.to_s.empty?
+
+      Time.strptime(value.to_s, "%Y%m%d-%H%M%S").strftime("%Y年%-m月%-d日 %-H:%M:%S")
     rescue ArgumentError
       value.to_s
     end

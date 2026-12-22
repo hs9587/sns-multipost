@@ -1,6 +1,7 @@
 require "time"
 require "timeout"
 require_relative "job_history"
+require_relative "job_queue"
 require_relative "task_runner"
 require_relative "task_status"
 require_relative "jotter_hold_runtime"
@@ -28,6 +29,7 @@ module SnsMultipost
       history = JobHistory.snapshot(
         done_directory: File.join(@root, "done"),
         failed_directory: File.join(@root, "failed"))
+      deferred = JobQueue.new(@root, create_directories: false).deferred(now: now)
       {
         "status" => overall_status(task, runner, history),
         "server_time" => now.iso8601,
@@ -43,7 +45,13 @@ module SnsMultipost
           "latest_done" => history[:latest_done],
           "latest_done_at" => history[:latest_done_timestamp],
           "recent_failed_count" => history[:failed_jobs].length,
-          "recent_failed" => history[:failed_jobs].first(3)
+          "recent_failed" => history[:failed_jobs].first(3).map do |name|
+            JobHistory.job_label(history, name)
+          end,
+          "deferred_count" => deferred.length,
+          "deferred" => deferred.first(3).map do |job|
+            { "name" => File.basename(job.path), "retry_after" => job.retry_after }
+          end
         }
       }
     end

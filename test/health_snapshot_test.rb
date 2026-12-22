@@ -22,9 +22,34 @@ class HealthSnapshotTest < Minitest::Test
       assert_equal "ok", snapshot.fetch("status")
       assert_equal "Ready", snapshot.dig("task", "State")
       assert_equal 0, snapshot.dig("jobs", "recent_failed_count")
+      assert_equal "20260926-070000", snapshot.dig("jobs", "latest_done_at")
+      assert_equal 0, snapshot.dig("jobs", "deferred_count")
       assert_equal "nebula", snapshot.dig("server", "selector")
       assert_equal true, snapshot.dig("health_task", "registered")
       assert_equal "Ready", snapshot.dig("health_task", "State")
+    end
+  end
+
+  def test_reports_deferred_retry_with_the_same_schedule_as_task_status
+    Dir.mktmpdir do |root|
+      %w[queue done failed state].each { |name| FileUtils.mkdir_p(File.join(root, name)) }
+      File.write(File.join(root, "queue", "20260926-070000_jotter_waiting.json"), JSON.generate(
+        "sns" => "jotter",
+        "retry_after" => "2026-09-26T07:40:00+09:00"
+      ))
+      task = { "TaskName" => "sns-multipost", "State" => "Ready" }
+
+      snapshot = SnsMultipost::HealthSnapshot.new(
+        root: root,
+        clock: -> { Time.new(2026, 9, 26, 7, 10, 0, "+09:00") },
+        task_query: -> { task }
+      ).build(server_state: {})
+
+      assert_equal 1, snapshot.dig("jobs", "deferred_count")
+      assert_equal "20260926-070000_jotter_waiting.json",
+                   snapshot.dig("jobs", "deferred", 0, "name")
+      assert_equal "2026-09-26T07:40:00+09:00",
+                   snapshot.dig("jobs", "deferred", 0, "retry_after")
     end
   end
 

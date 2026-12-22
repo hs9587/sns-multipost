@@ -39,7 +39,9 @@ module SnsMultipost
           "latest_done" => nil,
           "latest_done_at" => nil,
           "recent_failed_count" => 0,
-          "recent_failed" => []
+          "recent_failed" => [],
+          "deferred_count" => 0,
+          "deferred" => []
         },
         "request" => {
           "started_at" => now.iso8601,

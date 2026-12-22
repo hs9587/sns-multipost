@@ -29,9 +29,11 @@ module SnsMultipost
   end
 
   class JobQueue
-    def initialize(root = File.expand_path("..", __dir__))
+    def initialize(root = File.expand_path("..", __dir__), create_directories: true)
       @root = root
-      %w[queue done failed].each { |d| FileUtils.mkdir_p(File.join(root, d)) }
+      if create_directories
+        %w[queue done failed].each { |d| FileUtils.mkdir_p(File.join(root, d)) }
+      end
     end
 
     def enqueue(job, now: Time.now)
@@ -102,6 +104,8 @@ module SnsMultipost
 
     def queued_jobs
       directory = File.join(@root, "queue")
+      return [] unless Dir.exist?(directory)
+
       Dir.children(directory).select { |name| name.end_with?(".json") }.sort.map do |name|
         path = File.join(directory, name)
         Job.new(JSON.parse(File.read(path)), path: path)
