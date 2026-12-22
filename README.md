@@ -55,7 +55,7 @@ Windows以外でもAPI部分はRubyで動作し得るが、専用Chrome操作と
 - mixi / mixi2 / Jotter.meは、画面要素の再取得、画像処理待ち、ログイン中アカウントと投稿個別画面の確認を強化済み。mixiは送信前の画像入力要素を再取得できない場合、投稿フォーム全体を再構築する
 - Jotter.meの復元再試行時は、終了しなかった専用Chromeのプロセスツリーを停止して、同じプロファイルの多重起動と残存タブを防ぐ。Chromeのデバッグ接続は1回30秒、同じ実行内で最大4回起動し直し、失敗時はプロセス生存中か終了コード付きかを記録する
 - `jotter_wallet_hold` の手動保持中もFedibird監視とJotter以外の投稿は継続し、Jotter投稿だけを専用Chromeの競合がなくなるまで保留する
-- `bin/task en --jotter-hold` でJotterウォレットの常駐holdを有効化できる。監視中はウォレットを保持し、Jotter投稿時だけ自動停止して投稿後に再開する
+- `bin/task en --jotter-hold` で、その有効期間だけJotterウォレットを常駐できる。監視中はウォレットを保持し、Jotter投稿時だけ自動停止して投稿後に再開する
 - `bin/cleanup --dry-run` で削除候補を確認し、同じ条件の `--apply` で保護対象を残した清掃を実行できる
 - タイトル導出は、辞書に一致しない場合も先頭範囲内の句読点・空白で自然に切る
 - XはOAuth 1.0a認証まで確認済み。API課金は行わず、Web画面の自動操作も公式ルール上行わない
@@ -175,8 +175,8 @@ Jotterは複数画像を指定しても先頭1枚だけを使う。画像選択�
 同時使用せずキューに残り、Enterでholdを終えた後の実行で処理される。
 常時保持する場合は `ruby bin/task en --jotter-hold` を使う。Jotterジョブが処理対象になった時だけholdを
 協調停止し、投稿完了後（失敗時を含む）に再開する。30分後の自動再試行待ちの間もholdは継続し、
-再試行時刻になってから一度停止する。`ruby bin/task en --no-jotter-hold` で常駐設定を解除できる。
-`task dis` は常駐holdも止めるが設定を保持するため、次の `task en` で再開する。
+再試行時刻になってから一度停止する。`task dis` は常駐holdも停止して指定を解除する。
+次に有効化する際も常駐させる場合は、改めて `ruby bin/task en --jotter-hold` と指定する。
 別ブラウザから専用Chromeへまとめて振り替える場合は `jotter_wallet_hold`、明示的に検証する場合は
 `jotter_wallet_verify` を使う。詳細は
 [Jotter画像投稿とDEN運用](docs/specs/2026-08-15-jotter-image-den.md) を参照。
