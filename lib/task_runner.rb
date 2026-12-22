@@ -3,6 +3,7 @@ require "open3"
 require "rbconfig"
 require "time"
 require_relative "token_store"
+require_relative "jotter_hold_control"
 
 module SnsMultipost
   class TaskRunner
@@ -22,6 +23,7 @@ module SnsMultipost
         write_line(log, "start cwd=#{@root}")
         watch_exit = command_exit("watch", log)
         run_queue_exit = command_exit("run_queue", log)
+        ensure_jotter_hold(log)
         overall_exit = watch_exit.zero? && run_queue_exit.zero? ? 0 : 1
         run_status = {
           "at" => @clock.call.iso8601,
@@ -88,6 +90,15 @@ module SnsMultipost
         exit_status = wait_thread.value.exitstatus
       end
       exit_status || 1
+    end
+
+    def ensure_jotter_hold(log)
+      control = JotterHoldControl.new(root: @root)
+      return unless control.ensure_running
+
+      write_line(log, "Jotter wallet hold started")
+    rescue StandardError => e
+      write_line(log, "WARN: Jotter wallet holdを起動できません: #{e.class}: #{e.message}")
     end
 
     def save_status(run_status)

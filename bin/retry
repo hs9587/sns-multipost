@@ -5,6 +5,7 @@ require "config"
 require "job_queue"
 require "runner"
 require "run_lock"
+require "jotter_hold_control"
 require "poster/all"
 require "json"
 
@@ -70,17 +71,25 @@ if confirm_posted
   exit 0
 end
 
-config = SnsMultipost::Config.load
 results = nil
 acquired = SnsMultipost::RunLock.new.synchronize do
-  queue = SnsMultipost::JobQueue.new
+  root = File.expand_path("..", __dir__)
+  queue = SnsMultipost::JobQueue.new(root)
   requeued = ARGV.map do |path|
     queue.requeue(
       File.expand_path(path),
       confirmed_not_delivered: confirm_not_posted)
   end
   jobs = queue.pending.select { |j| requeued.include?(j.path) }
-  results = SnsMultipost::Runner.new(config: config, queue: queue).run(jobs)
+  ordinary_jobs, jotter_jobs = jobs.partition { |job| job.sns != "jotter" }
+  runner = SnsMultipost::Runner.new(config: SnsMultipost::Config.load, queue: queue)
+  results = runner.run(ordinary_jobs)
+  if jotter_jobs.any?
+    jotter_acquired = SnsMultipost::JotterHoldControl.new(root: root).with_jotter_access do
+      results.concat(runner.run(jotter_jobs))
+    end
+    puts "skip: Jotter専用Chromeが別の処理で使用中です" unless jotter_acquired
+  end
   results.each do |job, status, detail|
     puts "#{status}\t#{job.sns}\t#{detail.inspect[0, 120]}"
   end

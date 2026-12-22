@@ -133,6 +133,7 @@ module SnsMultipost
     def html(snapshot, script_nonce:)
       status = snapshot.fetch("status")
       task = snapshot.fetch("task")
+      jotter_hold = snapshot.fetch("jotter_hold", {})
       runner = snapshot.fetch("runner")
       jobs = snapshot.fetch("jobs")
       server = snapshot.fetch("server")
@@ -167,6 +168,7 @@ module SnsMultipost
           <dt>投稿スケジューラ状態</dt><dd>#{h(task_state(task))}</dd>
           <dt>投稿スケジューラの前回実行</dt><dd>#{h(format_time(task["LastRunTime"]))}</dd>
           <dt>投稿スケジューラの次回実行</dt><dd>#{h(format_time(task["NextRunTime"]))}</dd>
+          <dt>Jotterウォレット常駐</dt><dd>#{h(jotter_hold_state(jotter_hold))}</dd>
           <dt>投稿処理ラッパー最終</dt><dd>#{h(format_time(last_run["at"]))} / watch=#{h(last_run["watch_exit"])} run_queue=#{h(last_run["run_queue_exit"])} overall=#{h(last_run["overall_exit"])}</dd>
           <dt>投稿処理で最後に記録した異常</dt><dd>#{h(format_time(last_failure["at"]))}#{format_failure(last_failure)}</dd>
           <dt>完了した投稿ジョブの最新</dt><dd>#{h(jobs["latest_done"] || "なし")}</dd>
@@ -235,6 +237,12 @@ module SnsMultipost
       return "確認中" unless task["registered"]
 
       "登録済み / #{task_state(task)}"
+    end
+
+    def jotter_hold_state(state)
+      return "無効" unless state["enabled"]
+
+      state["running"] ? "稼働中" : "有効・停止中"
     end
 
     def format_failure(failure)

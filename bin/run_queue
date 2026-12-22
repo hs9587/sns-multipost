@@ -5,6 +5,7 @@ require "config"
 require "job_queue"
 require "runner"
 require "run_lock"
+require "jotter_hold_control"
 require "poster/all"
 
 parser = SnsMultipost::Cli.parser(
@@ -16,17 +17,27 @@ parser = SnsMultipost::Cli.parser(
           "別のwatch、post、run_queue、retryが実行中なら、二重投稿とキュー競合を避けるため処理せず終了します。",
           "API通信は時間上限を設け、冪等な取得と未送信の接続失敗だけを自動再試行します。結果不明の投稿POSTは二重投稿防止のため再送しません。",
           "Jotterの送信前セーブポイント復元失敗だけは、30分後の定期実行へ1回保留します。2回目も失敗した場合はfailed/へ移動します。",
+          "Jotterウォレット常駐中は、Jotterジョブが処理対象になった時だけholdを停止し、処理後に再開します。",
           "1件でも投稿に失敗した場合は終了コード1、全件成功または処理対象なしの場合は0を返します。",
           "dry_run: false の場合は実投稿します。",
           "dry_run: true でも処理したジョブは done/ へ移動します。"])
 SnsMultipost::Cli.parse!(parser)
 SnsMultipost::Cli.reject_arguments!(parser)
 
-config = SnsMultipost::Config.load
 results = nil
 acquired = SnsMultipost::RunLock.new.synchronize do
-  results = SnsMultipost::Runner.new(
-    config: config, queue: SnsMultipost::JobQueue.new).run
+  root = File.expand_path("..", __dir__)
+  queue = SnsMultipost::JobQueue.new(root)
+  jobs = queue.pending
+  ordinary_jobs, jotter_jobs = jobs.partition { |job| job.sns != "jotter" }
+  runner = SnsMultipost::Runner.new(config: SnsMultipost::Config.load, queue: queue)
+  results = runner.run(ordinary_jobs)
+  if jotter_jobs.any?
+    jotter_acquired = SnsMultipost::JotterHoldControl.new(root: root).with_jotter_access do
+      results.concat(runner.run(jotter_jobs))
+    end
+    puts "skip: Jotter専用Chromeが別の処理で使用中です" unless jotter_acquired
+  end
   results.each do |job, status, detail|
     puts "#{status}\t#{job.sns}\t#{detail.inspect[0, 120]}"
   end

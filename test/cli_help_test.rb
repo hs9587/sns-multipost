@@ -84,6 +84,8 @@ class CliHelpTest < Minitest::Test
     assert_includes stdout, "すでに希望する状態なら変更せず"
     assert_includes stdout, "実行中の処理は強制終了しません"
     assert_includes stdout, "安全な自動再試行を待っているジョブ"
+    assert_includes stdout, "--jotter-hold"
+    assert_includes stdout, "投稿時だけ停止して処理後に再開"
   end
 
   def test_task_run_help_explains_exit_tracking
@@ -207,9 +209,9 @@ class CliHelpTest < Minitest::Test
     assert status.success?
     assert_includes stdout, "手動DEN振替"
     assert_includes stdout, "Enterを押すまでChromeを保持"
-    assert_includes stdout, "Windowsタスク"
-    assert_includes stdout, "task disableは不要"
-    assert_includes stdout, "共通ロック"
+    assert_includes stdout, "Fedibird監視"
+    assert_includes stdout, "Jotter以外の投稿"
+    assert_includes stdout, "常駐hold"
   end
 
   def test_jotter_wallet_verify_help_explains_verification_only

@@ -3,15 +3,16 @@ $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "cli"
 require "config"
 require "jotter_browser"
-require "run_lock"
+require "jotter_hold_runtime"
+require "jotter_profile_lock"
 
 parser = SnsMultipost::Cli.parser(
   banner: "Usage: ruby bin/jotter_wallet_hold [options]",
   description: "sns-multipost専用ChromeでJotterウォレットを開いたまま保持し、手動DEN振替を補助します。\nEnterを押すまでChromeを保持し、このコマンド自身は送金・振替・検証要求を行いません。",
   examples: ["ruby bin/jotter_wallet_hold"],
   notes: ["別機または普段のブラウザでも同じ口座のウォレットを開き、そちらから手動で振替してください。",
-          "保持中は共通ロックを占有し、Windowsタスクや別のsns-multipostコマンドは安全にスキップします。task disableは不要です。",
-          "別のsns-multipostコマンドが実行中の場合、このコマンドはウォレットを開かず終了します。",
+          "保持中もFedibird監視とJotter以外の投稿は継続できます。Jotter投稿だけは専用Chromeの競合を避けて保留します。",
+          "別のJotter処理または常駐holdが実行中の場合、このコマンドはウォレットを開かず終了します。",
           "Enterを押すと最終DEN残高を読み、専用Chromeを閉じます。"])
 SnsMultipost::Cli.parse!(parser)
 SnsMultipost::Cli.reject_arguments!(parser)
@@ -32,7 +33,7 @@ def hold_jotter_wallet
          "要更新=#{balances['needsUpdate'] || '不明'} " \
          "入金予定=#{balances['scheduled'] || '不明'} " \
          "合計=#{balances['total'] || '不明'}"
-    puts "保持中は定期タスクを安全にスキップします。task disableは不要です。"
+    puts "保持中も監視とJotter以外の投稿は継続します。Jotter投稿は保持終了後に処理されます。"
     puts "別機または普段のブラウザから手動振替し、画面へ反映されたらEnterを押してください。"
     STDIN.gets
   end
@@ -46,8 +47,10 @@ def hold_jotter_wallet
   puts "専用Chromeを閉じました。このコマンドは送金、振替、DEN検証要求をしていません。"
 end
 
-acquired = SnsMultipost::RunLock.new.synchronize { hold_jotter_wallet }
+root = File.expand_path("..", __dir__)
+acquired = SnsMultipost::JotterProfileLock.new(
+  SnsMultipost::JotterHoldRuntime.lock_path(root)).synchronize { hold_jotter_wallet }
 unless acquired
-  warn "Jotterウォレットを開始できません: 別のsns-multipostコマンドが実行中です"
+  warn "Jotterウォレットを開始できません: 別のJotter処理または常駐holdが実行中です"
   exit 1
 end

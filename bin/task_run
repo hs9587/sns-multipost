@@ -8,6 +8,7 @@ parser = SnsMultipost::Cli.parser(
   description: "Windowsタスクスケジューラからwatchとrun_queueを順に実行し、結果をlogs/cron.logへ記録します。",
   notes: ["通常は bin/task register がこのコマンドをタスクへ登録するため、手動実行は不要です。",
           "watchが失敗しても既存キュー処理のためrun_queueを実行します。",
+          "Jotterウォレット常駐が有効なら、処理後に停止していた常駐holdを起動します。",
           "どちらか一方でも失敗すると終了コード1を返し、最後の異常記録をstate/に保持します。",
           "自動retryは行いません。"])
 SnsMultipost::Cli.parse!(parser)

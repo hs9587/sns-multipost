@@ -19,6 +19,7 @@ class HealthServerTest < Minitest::Test
       "server" => @server.runtime_state,
       "health_task" => { "registered" => true, "State" => "Ready" },
       "task" => { "State" => "Ready" }, "runner" => {},
+      "jotter_hold" => { "enabled" => true, "running" => true },
       "jobs" => { "latest_done" => nil, "recent_failed_count" => 0, "recent_failed" => [] },
       "request" => {
         "started_at" => "2026-09-26T08:00:00+09:00",
@@ -60,6 +61,8 @@ class HealthServerTest < Minitest::Test
     assert_includes html, "投稿スケジューラ状態"
     assert_includes html, "投稿スケジューラの前回実行"
     assert_includes html, "投稿スケジューラの次回実行"
+    assert_includes html, "Jotterウォレット常駐"
+    assert_includes html, "稼働中"
     assert_includes html, "投稿処理ラッパー最終"
     assert_includes html, "投稿処理で最後に記録した異常"
     assert_includes html, "完了した投稿ジョブの最新"

@@ -3,6 +3,7 @@ require "timeout"
 require_relative "job_history"
 require_relative "task_runner"
 require_relative "task_status"
+require_relative "jotter_hold_runtime"
 
 module SnsMultipost
   class HealthSnapshot
@@ -33,6 +34,10 @@ module SnsMultipost
         "server" => server_state,
         "health_task" => safe_health_task,
         "task" => task,
+        "jotter_hold" => {
+          "enabled" => JotterHoldRuntime.enabled?(@root),
+          "running" => JotterHoldRuntime.running?(@root)
+        },
         "runner" => runner,
         "jobs" => {
           "latest_done" => history[:latest_done],

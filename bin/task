@@ -6,16 +6,20 @@ require "task_status"
 require "task_runner"
 require "health_runtime"
 require "job_queue"
+require "jotter_hold_control"
+require "jotter_hold_runtime"
 require "rbconfig"
 
 task_name = "sns-multipost"
 runner_path = File.expand_path("task_run", __dir__)
 ruby_path = RbConfig.ruby
 minutes = 10
+jotter_hold_option = nil
 parser = SnsMultipost::Cli.parser(
   banner: "Usage: ruby bin/task [options] [ACTION]",
   description: "sns-multipost用Windowsタスクスケジューラの状態確認、登録、解除、有効化、一時停止を行います。\nPowerShell、コマンドプロンプト、Git Bashから同じように実行できます。",
   examples: ["ruby bin/task", "ruby bin/task dis", "ruby bin/task en",
+             "ruby bin/task en --jotter-hold", "ruby bin/task en --no-jotter-hold",
              "ruby bin/task disable", "ruby bin/task enable",
              "ruby bin/task register", "ruby bin/task unregister",
              "ruby bin/task register --minutes 10",
@@ -26,6 +30,8 @@ parser = SnsMultipost::Cli.parser(
           "registerは同名タスクを上書きして有効化し、バッテリ動作と多重起動防止を設定します。",
           "unregisterはタスク登録だけを解除し、バッチ、ログ、ジョブは削除しません。",
           "enable/enとdisable/disは、すでに希望する状態なら変更せず状態だけを表示します。",
+          "task en --jotter-holdはJotterウォレットを常駐させ、投稿時だけ停止して処理後に再開します。",
+          "task disは常駐holdも停止しますが設定は保持し、次のtask enで再開します。",
           "切替後も現在の状態、次回・前回実行時刻、前回結果を表示します。",
           "状態表示ではdone最新と同時刻以降のfailedを最大3件示します。自動判定や再投稿はしません。",
           "Jotterの安全な自動再試行を待っているジョブがある場合だけ、その予定時刻も表示します。",
@@ -43,6 +49,9 @@ parser = SnsMultipost::Cli.parser(
   opts.on("--minutes N", Integer, "registerの実行間隔（1～1440分）") do |value|
     minutes = value
   end
+  opts.on("--[no-]jotter-hold", "enable時にJotterウォレット常駐を有効化／無効化") do |value|
+    jotter_hold_option = value
+  end
 end
 SnsMultipost::Cli.parse!(parser)
 if task_name.to_s.strip.empty?
@@ -56,14 +65,21 @@ unless ARGV.length <= 1 && (ARGV.empty? || actions.include?(action))
   SnsMultipost::Cli.usage_error(
     parser, "ACTIONを省略するか、register、unregister、enable（en）、disable（dis）のいずれかを指定してください")
 end
+if !jotter_hold_option.nil? && action != "enable"
+  SnsMultipost::Cli.usage_error(parser, "--[no-]jotter-holdはenable（en）と一緒に指定してください")
+end
 
 begin
+  root = File.expand_path("..", __dir__)
+  hold_control = SnsMultipost::JotterHoldControl.new(root: root)
   case action
   when "register"
     SnsMultipost::TaskStatus.register(
       task_name, runner_path: runner_path, ruby_path: ruby_path, minutes: minutes)
     puts "登録: #{task_name}（#{minutes}分間隔、#{File.expand_path(runner_path)}）"
+    hold_control.ensure_running
   when "unregister"
+    hold_control.pause
     SnsMultipost::TaskStatus.unregister(task_name)
     puts "解除: #{task_name}"
     puts "バッチ、ログ、queue、failed、doneは削除していません。"
@@ -76,9 +92,21 @@ begin
     else
       puts "変更なし: すでに#{enabled ? '有効' : '一時停止'}"
     end
+    if enabled
+      if jotter_hold_option == true
+        hold_control.enable
+        puts "Jotterウォレット常駐: 有効化"
+      elsif jotter_hold_option == false
+        hold_control.disable
+        puts "Jotterウォレット常駐: 無効化"
+      else
+        hold_control.ensure_running
+      end
+    else
+      hold_control.pause
+    end
   end
   puts SnsMultipost::TaskStatus.format(SnsMultipost::TaskStatus.query(task_name))
-  root = File.expand_path("..", __dir__)
   puts SnsMultipost::TaskRunner.format_status(SnsMultipost::TaskRunner.load_status(root))
   history = SnsMultipost::JobHistory.snapshot(
     done_directory: File.join(root, "done"), failed_directory: File.join(root, "failed"))
@@ -96,6 +124,7 @@ begin
     puts "  ほか#{remaining}件" if remaining.positive?
   end
   puts SnsMultipost::HealthRuntime.summary(root)
+  puts SnsMultipost::JotterHoldRuntime.summary(root)
 rescue StandardError => e
   warn e.message
   exit 1
