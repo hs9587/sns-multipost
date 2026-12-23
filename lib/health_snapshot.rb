@@ -38,7 +38,8 @@ module SnsMultipost
         "task" => task,
         "jotter_hold" => {
           "enabled" => JotterHoldRuntime.enabled?(@root),
-          "running" => JotterHoldRuntime.running?(@root)
+          "running" => JotterHoldRuntime.running?(@root),
+          "failed" => JotterHoldRuntime.failed?(@root)
         },
         "runner" => runner,
         "jobs" => {

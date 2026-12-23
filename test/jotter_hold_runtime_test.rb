@@ -33,4 +33,19 @@ class JotterHoldRuntimeTest < Minitest::Test
       assert_empty SnsMultipost::JotterHoldRuntime.load(root)
     end
   end
+
+  def test_failed_start_is_visible_and_stops_automatic_restart
+    Dir.mktmpdir do |root|
+      SnsMultipost::JotterHoldRuntime.set_enabled(root, true)
+      SnsMultipost::JotterHoldRuntime.save(root, {
+        "pid" => 999_999,
+        "failed_at" => "2026-12-23T09:25:03+09:00",
+        "error" => "startup failed"
+      })
+
+      assert SnsMultipost::JotterHoldRuntime.failed?(root)
+      assert_equal "Jotterウォレット常駐: 起動失敗（自動再起動停止）",
+                   SnsMultipost::JotterHoldRuntime.summary(root)
+    end
+  end
 end

@@ -33,7 +33,7 @@ module SnsMultipost
         "server" => server_state,
         "health_task" => { "TaskName" => "sns-multipost-health", "registered" => nil },
         "task" => { "error" => error },
-        "jotter_hold" => { "enabled" => false, "running" => false },
+        "jotter_hold" => { "enabled" => false, "running" => false, "failed" => false },
         "runner" => {},
         "jobs" => {
           "latest_done" => nil,

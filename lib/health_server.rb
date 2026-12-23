@@ -258,7 +258,10 @@ module SnsMultipost
     def jotter_hold_state(state)
       return "無効" unless state["enabled"]
 
-      state["running"] ? "稼働中" : "有効・停止中"
+      return "稼働中" if state["running"]
+      return "起動失敗（自動再起動停止）" if state["failed"]
+
+      "有効・停止中"
     end
 
     def format_failure(failure)

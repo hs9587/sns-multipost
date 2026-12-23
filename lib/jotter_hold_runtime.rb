@@ -42,6 +42,10 @@ module SnsMultipost
       process_alive?(state["pid"])
     end
 
+    def failed?(root)
+      !load(root)["failed_at"].to_s.empty?
+    end
+
     def request_stop(root)
       AtomicFile.write(stop_path(root), "stop\n")
     end
@@ -68,6 +72,8 @@ module SnsMultipost
 
       if running?(root)
         "Jotterウォレット常駐: 稼働中"
+      elsif failed?(root)
+        "Jotterウォレット常駐: 起動失敗（自動再起動停止）"
       else
         "Jotterウォレット常駐: 有効・停止中"
       end

@@ -127,6 +127,18 @@ class HealthServerTest < Minitest::Test
     assert_includes html, "未登録"
   end
 
+  def test_labels_failed_jotter_hold_without_claiming_it_is_running
+    @snapshot["jotter_hold"] = {
+      "enabled" => true, "running" => false, "failed" => true
+    }
+    SnsMultipost::HealthSnapshotCache.save(@root, @snapshot)
+
+    html = response_for("GET", "/").body
+
+    assert_includes html, "Jotterウォレット常駐"
+    assert_includes html, "起動失敗（自動再起動停止）"
+  end
+
   def test_rejects_update_methods_and_unknown_paths
     post = response_for("POST", "/")
     assert_equal 405, post.status

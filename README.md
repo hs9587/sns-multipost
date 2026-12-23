@@ -178,6 +178,8 @@ Jotterは複数画像を指定しても先頭1枚だけを使う。画像選択�
 再試行時刻になってから一度停止する。`task dis` は常駐holdも停止して指定を解除する。
 次に有効化する際も常駐させる場合は、改めて `ruby bin/task en --jotter-hold` と指定する。
 常駐させないことを明示する場合は `ruby bin/task en --no-jotter-hold` を指定できる。
+常駐holdのChrome起動に失敗した場合は、既存Chromeへタブを増やさないため自動再起動を停止する。
+原因を解消した後、`ruby bin/task en --jotter-hold` を明示して再起動する。
 別ブラウザから専用Chromeへまとめて振り替える場合は `jotter_wallet_hold`、明示的に検証する場合は
 `jotter_wallet_verify` を使う。詳細は
 [Jotter画像投稿とDEN運用](docs/specs/2026-08-15-jotter-image-den.md) を参照。

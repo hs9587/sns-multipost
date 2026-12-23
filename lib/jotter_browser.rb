@@ -402,6 +402,7 @@ module SnsMultipost
                    auth_timeout: AUTH_TIMEOUT, confirmation_timeout: 40,
                    wallet_browser_id_timeout: 60,
                    savepoint_settle_seconds: SAVEPOINT_SETTLE_SECONDS,
+                   savepoint_attempts: SAVEPOINT_ATTEMPTS,
                    shutdown_timeout: 5, process_tree_killer: nil,
                    logger: nil,
                    sleeper: ->(seconds) { sleep seconds })
@@ -415,6 +416,8 @@ module SnsMultipost
       @confirmation_timeout = confirmation_timeout
       @wallet_browser_id_timeout = wallet_browser_id_timeout
       @savepoint_settle_seconds = savepoint_settle_seconds
+      @savepoint_attempts = Integer(savepoint_attempts)
+      raise "Jotterのセーブポイント復元回数は1以上で指定してください" unless @savepoint_attempts.positive?
       @shutdown_timeout = Float(shutdown_timeout)
       @process_tree_killer = process_tree_killer || method(:kill_process_tree)
       @logger = logger
@@ -758,13 +761,13 @@ module SnsMultipost
     end
 
     def open_authenticated_home
-      SAVEPOINT_ATTEMPTS.times do |index|
-        status("Jotter: セーブポイント復元を試行 #{index + 1}/#{SAVEPOINT_ATTEMPTS}")
+      @savepoint_attempts.times do |index|
+        status("Jotter: セーブポイント復元を試行 #{index + 1}/#{@savepoint_attempts}")
         if @owns_browser
           begin
             launch_uncontrolled_savepoint
           rescue DeferredRetryError
-            raise if index == SAVEPOINT_ATTEMPTS - 1
+            raise if index == @savepoint_attempts - 1
 
             status("Jotter: 専用Chromeの起動を確認できないため再起動")
             next

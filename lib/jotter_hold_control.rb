@@ -17,7 +17,7 @@ module SnsMultipost
 
     def enable
       JotterHoldRuntime.set_enabled(@root, true)
-      ensure_running
+      ensure_running(force: true)
     end
 
     def disable
@@ -29,9 +29,10 @@ module SnsMultipost
       stop
     end
 
-    def ensure_running
+    def ensure_running(force: false)
       return false unless JotterHoldRuntime.enabled?(@root)
       return false if JotterHoldRuntime.running?(@root)
+      return false if JotterHoldRuntime.failed?(@root) && !force
 
       JotterHoldRuntime.remove(@root)
       JotterHoldRuntime.clear_stop(@root)

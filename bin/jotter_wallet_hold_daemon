@@ -8,6 +8,7 @@ require "time"
 
 root = File.expand_path("..", __dir__)
 stopping = false
+failure = nil
 %w[INT TERM].each { |signal| Signal.trap(signal) { stopping = true } }
 
 begin
@@ -22,6 +23,7 @@ begin
     client = SnsMultipost::JotterBrowser.new(
       savepoint_url: settings["savepoint_url"],
       account_name: settings["account_name"],
+      savepoint_attempts: 1,
       logger: ->(message) { puts message; STDOUT.flush })
     client.wallet_hold do |initial|
       balances = initial["balances"] || {}
@@ -33,7 +35,16 @@ begin
     end
   end
   warn "Jotter常駐holdを開始できません: Jotter専用Chromeが使用中です" unless acquired
+rescue StandardError => e
+  failure = e
+  SnsMultipost::JotterHoldRuntime.save(root, {
+    "pid" => Process.pid,
+    "failed_at" => Time.now.iso8601,
+    "error" => e.message.to_s[0, 300]
+  })
+  warn "Jotter常駐holdの起動に失敗しました。自動再起動を停止します: #{e.message}"
 ensure
-  SnsMultipost::JotterHoldRuntime.remove(root, pid: Process.pid)
+  SnsMultipost::JotterHoldRuntime.remove(root, pid: Process.pid) unless failure
   SnsMultipost::JotterHoldRuntime.clear_stop(root)
 end
+exit 1 if failure

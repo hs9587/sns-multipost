@@ -312,6 +312,23 @@ class JotterBrowserTest < Minitest::Test
     assert_includes messages, "Jotter: セーブポイント復元を試行 2/4"
   end
 
+  def test_single_savepoint_attempt_does_not_open_more_tabs_after_startup_failure
+    launches = 0
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      account_name: "hs9587",
+      savepoint_attempts: 1,
+      logger: ->(_message) {},
+      sleeper: ->(_seconds) {})
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches += 1
+      raise SnsMultipost::DeferredRetryError, "Jotter用Chromeの起動を確認できません"
+    end
+
+    assert_raises(SnsMultipost::DeferredRetryError) { jotter.smoke }
+    assert_equal 1, launches
+  end
+
   def test_smoke_retries_until_expected_account_and_opens_public_composer
     browser = FakeBrowser.new(wrong_account_once: true)
     result = client(browser).smoke

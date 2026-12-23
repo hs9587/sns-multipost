@@ -38,4 +38,20 @@ class JotterHoldControlTest < Minitest::Test
       refute SnsMultipost::JotterHoldRuntime.enabled?(root)
     end
   end
+
+  def test_failed_start_is_not_retried_until_explicit_enable
+    Dir.mktmpdir do |root|
+      spawns = 0
+      SnsMultipost::JotterHoldRuntime.set_enabled(root, true)
+      SnsMultipost::JotterHoldRuntime.save(root, {
+        "pid" => 999_999,
+        "failed_at" => "2026-12-23T09:25:03+09:00"
+      })
+      control = SnsMultipost::JotterHoldControl.new(
+        root: root, spawner: -> { spawns += 1 })
+
+      refute control.ensure_running
+      assert_equal 0, spawns
+    end
+  end
 end
