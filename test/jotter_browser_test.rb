@@ -329,6 +329,41 @@ class JotterBrowserTest < Minitest::Test
     assert_equal 1, launches
   end
 
+  def test_early_chrome_exit_does_not_retry_and_add_more_tabs
+    launches = 0
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      account_name: "hs9587",
+      logger: ->(_message) {},
+      sleeper: ->(_seconds) {})
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches += 1
+      raise SnsMultipost::DeferredRetryError,
+            "Jotter用Chromeの起動を確認できません（終了コード0）"
+    end
+
+    assert_raises(SnsMultipost::DeferredRetryError) { jotter.smoke }
+    assert_equal 1, launches
+  end
+
+  def test_stops_only_detected_orphaned_jotter_profile_before_launch
+    scans = [[12_345], []]
+    killed = []
+    messages = []
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      account_name: "hs9587",
+      profile_process_finder: ->(_path) { scans.shift || [] },
+      process_tree_killer: ->(pid) { killed << pid; true },
+      logger: ->(message) { messages << message },
+      sleeper: ->(_seconds) {})
+
+    jotter.send(:stop_orphaned_profile_chrome)
+
+    assert_equal [12_345], killed
+    assert_includes messages, "Jotter: 残っている専用Chromeを1件停止"
+  end
+
   def test_smoke_retries_until_expected_account_and_opens_public_composer
     browser = FakeBrowser.new(wrong_account_once: true)
     result = client(browser).smoke

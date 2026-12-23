@@ -2,6 +2,7 @@ require "fileutils"
 require_relative "delivery_error"
 require "digest"
 require "net/http"
+require "open3"
 require "socket"
 require "time"
 require "uri"
@@ -404,6 +405,7 @@ module SnsMultipost
                    savepoint_settle_seconds: SAVEPOINT_SETTLE_SECONDS,
                    savepoint_attempts: SAVEPOINT_ATTEMPTS,
                    shutdown_timeout: 5, process_tree_killer: nil,
+                   profile_process_finder: nil,
                    logger: nil,
                    sleeper: ->(seconds) { sleep seconds })
       @savepoint_url = savepoint_url.to_s.strip
@@ -420,6 +422,7 @@ module SnsMultipost
       raise "Jotterのセーブポイント復元回数は1以上で指定してください" unless @savepoint_attempts.positive?
       @shutdown_timeout = Float(shutdown_timeout)
       @process_tree_killer = process_tree_killer || method(:kill_process_tree)
+      @profile_process_finder = profile_process_finder || method(:jotter_profile_process_ids)
       @logger = logger
       @sleeper = sleeper
       @owns_browser = browser.nil?
@@ -766,8 +769,8 @@ module SnsMultipost
         if @owns_browser
           begin
             launch_uncontrolled_savepoint
-          rescue DeferredRetryError
-            raise if index == @savepoint_attempts - 1
+          rescue DeferredRetryError => e
+            raise if index == @savepoint_attempts - 1 || e.message.include?("終了コード0")
 
             status("Jotter: 専用Chromeの起動を確認できないため再起動")
             next
@@ -952,6 +955,7 @@ module SnsMultipost
 
     def launch_uncontrolled_savepoint
       close_owned_browser
+      stop_orphaned_profile_chrome
       port = available_port
       args = [
         "--remote-debugging-port=#{port}",
@@ -977,6 +981,50 @@ module SnsMultipost
     rescue StandardError
       close_owned_browser
       raise
+    end
+
+    def stop_orphaned_profile_chrome
+      pids = @profile_process_finder.call(@profile.profile_dir("jotter"))
+      return if pids.empty?
+
+      status("Jotter: 残っている専用Chromeを#{pids.length}件停止")
+      pids.each { |pid| @process_tree_killer.call(pid) }
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @shutdown_timeout
+      loop do
+        remaining = @profile_process_finder.call(@profile.profile_dir("jotter"))
+        return if remaining.empty?
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+        @sleeper.call(0.1)
+      end
+      raise DeferredRetryError, "Jotter専用Chromeの残存プロセスを停止できません"
+    end
+
+    def jotter_profile_process_ids(profile_dir)
+      return [] unless Gem.win_platform?
+
+      escaped = File.expand_path(profile_dir).tr("/", "\\").gsub("'", "''")
+      script = <<~POWERSHELL
+        $ErrorActionPreference = 'Stop'
+        $target = '#{escaped}'.TrimEnd('\\').ToLowerInvariant()
+        Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" |
+          Where-Object {
+            if (-not $_.CommandLine) { return $false }
+            $command = $_.CommandLine.Replace('/', '\\').ToLowerInvariant()
+            $command.Contains($target)
+          } |
+          ForEach-Object { [Console]::Out.WriteLine($_.ProcessId) }
+      POWERSHELL
+      stdout, stderr, status = Open3.capture3(
+        "powershell.exe", "-NoProfile", "-NonInteractive",
+        "-ExecutionPolicy", "Bypass", "-Command", script)
+      unless status.success?
+        message = stderr.to_s.dup.force_encoding(Encoding::UTF_8).scrub.strip
+        message = "終了コード#{status.exitstatus}" if message.empty?
+        raise DeferredRetryError, "Jotter専用Chromeの残存確認に失敗しました: #{message}"
+      end
+      stdout.lines.filter_map do |line|
+        Integer(line.strip, exception: false)
+      end.uniq
     end
 
     def available_port
