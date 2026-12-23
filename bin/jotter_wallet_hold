@@ -11,7 +11,8 @@ parser = SnsMultipost::Cli.parser(
   description: "sns-multipost専用ChromeでJotterウォレットを開いたまま保持し、手動DEN振替を補助します。\nEnterを押すまでChromeを保持し、このコマンド自身は送金・振替・検証要求を行いません。",
   examples: ["ruby bin/jotter_wallet_hold"],
   notes: ["別機または普段のブラウザでも同じ口座のウォレットを開き、そちらから手動で振替してください。",
-          "保持中もFedibird監視とJotter以外の投稿は継続できます。Jotter投稿だけは専用Chromeの競合を避けて保留します。",
+          "このコマンドは定期タスクの有効・無効を変更しません。",
+          "定期タスクが有効なら、保持中もFedibirdの監視とJotter以外の投稿は続きます。Jotterへの投稿は保持終了まで待ちます。",
           "別のJotter処理または常駐holdが実行中の場合、このコマンドはウォレットを開かず終了します。",
           "Enterを押すと最終DEN残高を読み、専用Chromeを閉じます。"])
 SnsMultipost::Cli.parse!(parser)
@@ -33,7 +34,8 @@ def hold_jotter_wallet
          "要更新=#{balances['needsUpdate'] || '不明'} " \
          "入金予定=#{balances['scheduled'] || '不明'} " \
          "合計=#{balances['total'] || '不明'}"
-    puts "保持中も監視とJotter以外の投稿は継続します。Jotter投稿は保持終了後に処理されます。"
+    puts "このコマンドは定期タスクの有効・無効を変更しません。"
+    puts "定期タスクが有効なら、保持中もFedibirdの監視とJotter以外の投稿は続きます。Jotterへの投稿は保持終了まで待ちます。"
     puts "別機または普段のブラウザから手動振替し、画面へ反映されたらEnterを押してください。"
     STDIN.gets
   end

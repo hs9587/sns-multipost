@@ -211,8 +211,8 @@ class CliHelpTest < Minitest::Test
     assert status.success?
     assert_includes stdout, "手動DEN振替"
     assert_includes stdout, "Enterを押すまでChromeを保持"
-    assert_includes stdout, "Fedibird監視"
-    assert_includes stdout, "Jotter以外の投稿"
+    assert_includes stdout, "このコマンドは定期タスクの有効・無効を変更しません"
+    assert_includes stdout, "定期タスクが有効なら、保持中もFedibirdの監視とJotter以外の投稿は続きます"
     assert_includes stdout, "常駐hold"
   end
 
