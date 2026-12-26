@@ -31,7 +31,9 @@ begin
            "未検証=#{balances['unverified'] || '不明'} " \
            "要更新=#{balances['needsUpdate'] || '不明'}"
       STDOUT.flush
-      sleep 1 until stopping || SnsMultipost::JotterHoldRuntime.stop_requested?(root)
+      client.maintain_wallet_hold do
+        stopping || SnsMultipost::JotterHoldRuntime.stop_requested?(root)
+      end
     end
   end
   warn "Jotter常駐holdを開始できません: Jotter専用Chromeが使用中です" unless acquired
@@ -42,7 +44,7 @@ rescue StandardError => e
     "failed_at" => Time.now.iso8601,
     "error" => e.message.to_s[0, 300]
   })
-  warn "Jotter常駐holdの起動に失敗しました。自動再起動を停止します: #{e.message}"
+  warn "Jotter常駐holdの起動または復帰に失敗しました。自動再起動を停止します: #{e.message}"
 ensure
   SnsMultipost::JotterHoldRuntime.remove(root, pid: Process.pid) unless failure
   SnsMultipost::JotterHoldRuntime.clear_stop(root)

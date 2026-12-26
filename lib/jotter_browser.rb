@@ -12,6 +12,7 @@ module SnsMultipost
   class JotterBrowser
     HOME_URL = "https://jotter.me/ja-JP/".freeze
     WALLET_URL = "https://jotter.me/ja-JP/wallet/".freeze
+    WALLET_ROUTE_JS = "location.origin === 'https://jotter.me' && location.pathname === '/ja-JP/wallet/'".freeze
     TEXT_SELECTOR = 'textarea[name="text"]'.freeze
     MEDIA_SELECTOR = 'input[type="file"]'.freeze
     SUBMIT_SELECTOR = 'button[type="submit"]'.freeze
@@ -455,6 +456,36 @@ module SnsMultipost
       close_owned_browser
     end
 
+    # Only the managed hold uses this. Never create a tab to probe liveness.
+    def maintain_wallet_hold(check_interval: 15, &stopping)
+      ticks = misses = 0
+      recovery_pending = false
+      until stopping.call
+        @sleeper.call(1)
+        ticks += 1
+        next if ticks < check_interval
+        break if stopping.call
+
+        ticks = 0
+        route = wallet_hold_route
+        misses = route == true ? 0 : misses + 1
+        recovery_pending = false if route == true
+        next if misses < 2
+        break if stopping.call
+        raise "Jotter常駐hold: 復帰後もウォレットを保持できません" if recovery_pending
+
+        reuse_tab = !route.nil?
+        status(reuse_tab ? "Jotter常駐hold: ウォレットを同じタブで開き直します" :
+                           "Jotter常駐hold: 専用Chromeとの接続が切れたため1回だけ起動し直します")
+        open_wallet_state(require_browser_id: false, reuse_tab: reuse_tab, attempts: 1)
+        raise "Jotter常駐hold: ウォレットへ復帰できません" unless wallet_hold_route == true
+
+        status("Jotter常駐hold: ウォレットへ復帰しました")
+        recovery_pending = true
+        misses = 0
+      end
+    end
+
     def wallet_verify(required_den: 90, attempts: 3, verification_timeout: 180,
                       expected_browser_id_fingerprint: nil)
       state = open_wallet_state
@@ -706,8 +737,14 @@ module SnsMultipost
       error.class.name.end_with?("NodeNotFoundError")
     end
 
-    def open_wallet_state(require_browser_id: true)
-      open_authenticated_home
+    def wallet_hold_route
+      return nil unless @page || @browser
+
+      safe_evaluate(WALLET_ROUTE_JS)
+    end
+
+    def open_wallet_state(require_browser_id: true, reuse_tab: false, attempts: @savepoint_attempts)
+      open_authenticated_home(reuse_tab: reuse_tab, attempts: attempts)
       goto_safely(WALLET_URL)
       last_state = nil
       ready = wait_for(timeout: @auth_timeout) do
@@ -763,14 +800,14 @@ module SnsMultipost
       WALLET_BALANCE_KEYS.all? { |key| den_number(balances[key]).zero? }
     end
 
-    def open_authenticated_home
-      @savepoint_attempts.times do |index|
-        status("Jotter: セーブポイント復元を試行 #{index + 1}/#{@savepoint_attempts}")
-        if @owns_browser
+    def open_authenticated_home(reuse_tab: false, attempts: @savepoint_attempts)
+      attempts.times do |index|
+        status("Jotter: セーブポイント復元を試行 #{index + 1}/#{attempts}")
+        if @owns_browser && !reuse_tab
           begin
             launch_uncontrolled_savepoint
           rescue DeferredRetryError => e
-            raise if index == @savepoint_attempts - 1 || e.message.include?("終了コード0")
+            raise if index == attempts - 1 || e.message.include?("終了コード0")
 
             status("Jotter: 専用Chromeの起動を確認できないため再起動")
             next

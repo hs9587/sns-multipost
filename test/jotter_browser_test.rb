@@ -77,6 +77,8 @@ class JotterBrowserTest < Minitest::Test
 
     def evaluate(script, *_args)
       case script
+      when SnsMultipost::JotterBrowser::WALLET_ROUTE_JS
+        @url == SnsMultipost::JotterBrowser::WALLET_URL
       when SnsMultipost::JotterBrowser::LOGGED_IN_JS
         session_ready = (!@home_requires_reset &&
           !(@loading_home_once && !@home_reset)) || @home_reset
@@ -632,6 +634,39 @@ class JotterBrowserTest < Minitest::Test
     assert_equal "browser-secret", yielded["browserId"]
     assert_equal "180", result.dig("balances", "available")
     assert_nil browser.quit_called
+  end
+
+  def test_managed_hold_recovers_on_the_same_tab_without_relaunching_chrome
+    browser = FakeBrowser.new
+    messages = []
+    jotter = client(browser, logger: ->(message) { messages << message })
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) { flunk "unexpected relaunch" }
+    jotter.wallet_hold do
+      browser.goto("https://www.google.com/")
+      jotter.maintain_wallet_hold(check_interval: 1) do
+        browser.evaluate(SnsMultipost::JotterBrowser::WALLET_ROUTE_JS)
+      end
+    end
+
+    assert_includes messages, "Jotter常駐hold: ウォレットを同じタブで開き直します"
+    assert_includes messages, "Jotter常駐hold: ウォレットへ復帰しました"
+    assert_equal 0, browser.confirm_clicks
+  end
+
+  def test_disconnected_hold_attempts_one_guarded_restart_and_propagates_failure
+    jotter = client(FakeBrowser.new)
+    jotter.define_singleton_method(:wallet_hold_route) { nil }
+    attempts = []
+    jotter.define_singleton_method(:open_wallet_state) do |**options|
+      attempts << options
+      raise "restart failed"
+    end
+
+    error = assert_raises(RuntimeError) do
+      jotter.maintain_wallet_hold(check_interval: 1) { false }
+    end
+    assert_equal "restart failed", error.message
+    assert_equal [{ require_browser_id: false, reuse_tab: false, attempts: 1 }], attempts
   end
 
   def test_wallet_verify_checks_identity_then_makes_den_available
