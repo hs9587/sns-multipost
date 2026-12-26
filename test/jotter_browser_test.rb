@@ -669,6 +669,33 @@ class JotterBrowserTest < Minitest::Test
     assert_equal [{ require_browser_id: false, reuse_tab: false, attempts: 1 }], attempts
   end
 
+  def test_disconnected_hold_skips_close_command_and_bounds_stalled_quit
+    messages = []
+    steps = []
+    jotter = SnsMultipost::JotterBrowser.new(
+      savepoint_url: "https://secret.example/savepoint",
+      shutdown_timeout: 0.1, logger: ->(message) { messages << message },
+      sleeper: ->(_seconds) {})
+    stale_browser = Object.new
+    stale_browser.define_singleton_method(:close) { steps << :unexpected_close }
+    stale_browser.define_singleton_method(:quit) { steps << :quit; sleep 10 }
+    jotter.instance_variable_set(:@browser, stale_browser)
+    jotter.instance_variable_set(:@page, Object.new)
+    jotter.instance_variable_set(:@chrome_pid, 123)
+    jotter.define_singleton_method(:wallet_hold_route) { nil }
+    jotter.define_singleton_method(:reap_chrome_process) { steps << :reap }
+    jotter.define_singleton_method(:open_wallet_state) do |**options|
+      steps << [:restart, options.fetch(:attempts)]
+      raise "stop test"
+    end
+
+    assert_raises(RuntimeError) { jotter.maintain_wallet_hold(check_interval: 1) { false } }
+    assert_equal [:quit, :reap, [:restart, 1]], steps
+    assert_nil jotter.instance_variable_get(:@page)
+    assert_nil jotter.instance_variable_get(:@browser)
+    assert messages.any? { |message| message.include?("Chrome接続の終了がタイムアウト") }
+  end
+
   def test_wallet_verify_checks_identity_then_makes_den_available
     browser = FakeBrowser.new
     identity = nil

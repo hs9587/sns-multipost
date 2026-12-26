@@ -83,7 +83,7 @@ module SnsMultipost
       log = File.open(File.join(@root, "logs", "jotter-hold.log"), "ab")
       pid = Process.spawn(
         @ruby_path, File.join(@root, "bin", "jotter_wallet_hold_daemon"),
-        chdir: @root, out: log, err: log, new_pgroup: true)
+        chdir: @root, out: log, err: [:child, :out], new_pgroup: true)
       Process.detach(pid)
       pid
     ensure

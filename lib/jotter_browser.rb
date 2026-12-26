@@ -2,11 +2,12 @@ require "fileutils"
 require_relative "delivery_error"
 require "digest"
 require "net/http"
-require "open3"
 require "socket"
 require "time"
+require "timeout"
 require "uri"
 require_relative "browser_profile"
+require_relative "task_status"
 
 module SnsMultipost
   class JotterBrowser
@@ -477,6 +478,9 @@ module SnsMultipost
         reuse_tab = !route.nil?
         status(reuse_tab ? "Jotter常駐hold: ウォレットを同じタブで開き直します" :
                            "Jotter常駐hold: 専用Chromeとの接続が切れたため1回だけ起動し直します")
+        close_owned_browser(disconnected: true) unless reuse_tab
+        break if stopping.call
+
         open_wallet_state(require_browser_id: false, reuse_tab: reuse_tab, attempts: 1)
         raise "Jotter常駐hold: ウォレットへ復帰できません" unless wallet_hold_route == true
 
@@ -1021,6 +1025,7 @@ module SnsMultipost
     end
 
     def stop_orphaned_profile_chrome
+      status("Jotter: 専用Chromeの残存を確認します")
       pids = @profile_process_finder.call(@profile.profile_dir("jotter"))
       return if pids.empty?
 
@@ -1040,20 +1045,22 @@ module SnsMultipost
       return [] unless Gem.win_platform?
 
       escaped = File.expand_path(profile_dir).tr("/", "\\").gsub("'", "''")
-      script = <<~POWERSHELL
+      script = <<~'POWERSHELL'
         $ErrorActionPreference = 'Stop'
-        $target = '#{escaped}'.TrimEnd('\\').ToLowerInvariant()
+        $target = [regex]::Escape('__PROFILE_DIR__'.TrimEnd('\'))
+        $profileArg = '(?:^|\s)(?:"--user-data-dir=' + $target + '\\?"|--user-data-dir=(?:"' + $target + '\\?"|' + $target + '\\?))(?=\s|$)'
         Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" |
           Where-Object {
             if (-not $_.CommandLine) { return $false }
-            $command = $_.CommandLine.Replace('/', '\\').ToLowerInvariant()
-            $command.Contains($target)
+            $command = $_.CommandLine.Replace('/', '\')
+            $command -match $profileArg -and $command -notmatch '\s--type='
           } |
           ForEach-Object { [Console]::Out.WriteLine($_.ProcessId) }
       POWERSHELL
-      stdout, stderr, status = Open3.capture3(
+      script = script.sub("__PROFILE_DIR__") { escaped }
+      stdout, stderr, status = TaskStatus.capture3_with_timeout(
         "powershell.exe", "-NoProfile", "-NonInteractive",
-        "-ExecutionPolicy", "Bypass", "-Command", script)
+        "-ExecutionPolicy", "Bypass", "-Command", script, timeout: 10)
       unless status.success?
         message = stderr.to_s.dup.force_encoding(Encoding::UTF_8).scrub.strip
         message = "終了コード#{status.exitstatus}" if message.empty?
@@ -1062,6 +1069,8 @@ module SnsMultipost
       stdout.lines.filter_map do |line|
         Integer(line.strip, exception: false)
       end.uniq
+    rescue TaskStatus::CommandTimedOut
+      raise DeferredRetryError, "Jotter専用Chromeの残存確認がタイムアウトしました"
     end
 
     def available_port
@@ -1146,19 +1155,26 @@ module SnsMultipost
       nil
     end
 
-    def close_owned_browser
+    def close_owned_browser(disconnected: false)
       return unless @owns_browser
 
       if @browser
-        @browser.close if @chrome_pid
-        @browser.quit
+        status("Jotter: 切断済みChromeの接続を破棄します") if disconnected
+        close_browser_step("Chrome終了要求") { @browser.close } if @chrome_pid && !disconnected
+        close_browser_step("Chrome接続の終了") { @browser.quit }
       end
-    rescue StandardError
-      nil
     ensure
       @page = nil
       @browser = nil
       reap_chrome_process
+    end
+
+    def close_browser_step(label)
+      Timeout.timeout([@shutdown_timeout, 0.1].max) { yield }
+    rescue Timeout::Error
+      status("Jotter: #{label}がタイムアウトしました。専用Chromeのプロセス確認へ進みます")
+    rescue StandardError => e
+      status("Jotter: #{label}を完了できませんでした（#{e.class}）")
     end
 
     def reap_chrome_process
