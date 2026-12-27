@@ -481,7 +481,7 @@ module SnsMultipost
         close_owned_browser(disconnected: true) unless reuse_tab
         break if stopping.call
 
-        open_wallet_state(require_browser_id: false, reuse_tab: reuse_tab, attempts: 1)
+        open_wallet_state(require_browser_id: false, reuse_tab: reuse_tab, retry_in_same_tab: true)
         raise "Jotter常駐hold: ウォレットへ復帰できません" unless wallet_hold_route == true
 
         status("Jotter常駐hold: ウォレットへ復帰しました")
@@ -747,8 +747,8 @@ module SnsMultipost
       safe_evaluate(WALLET_ROUTE_JS)
     end
 
-    def open_wallet_state(require_browser_id: true, reuse_tab: false, attempts: @savepoint_attempts)
-      open_authenticated_home(reuse_tab: reuse_tab, attempts: attempts)
+    def open_wallet_state(require_browser_id: true, reuse_tab: false, retry_in_same_tab: false)
+      open_authenticated_home(reuse_tab: reuse_tab, retry_in_same_tab: retry_in_same_tab)
       goto_safely(WALLET_URL)
       last_state = nil
       ready = wait_for(timeout: @auth_timeout) do
@@ -804,14 +804,21 @@ module SnsMultipost
       WALLET_BALANCE_KEYS.all? { |key| den_number(balances[key]).zero? }
     end
 
-    def open_authenticated_home(reuse_tab: false, attempts: @savepoint_attempts)
+    def open_authenticated_home(reuse_tab: false, retry_in_same_tab: false)
+      attempts = retry_in_same_tab ? 2 : @savepoint_attempts
       attempts.times do |index|
+        reuse_after_failure = retry_in_same_tab && index.positive?
+        if reuse_after_failure
+          break unless @page || @browser
+
+          status("Jotter常駐hold: 同じタブでセーブポイント復元と本人確認を再試行")
+        end
         status("Jotter: セーブポイント復元を試行 #{index + 1}/#{attempts}")
-        if @owns_browser && !reuse_tab
+        if @owns_browser && !reuse_tab && !reuse_after_failure
           begin
             launch_uncontrolled_savepoint
           rescue DeferredRetryError => e
-            raise if index == attempts - 1 || e.message.include?("終了コード0")
+            raise if retry_in_same_tab || index == attempts - 1 || e.message.include?("終了コード0")
 
             status("Jotter: 専用Chromeの起動を確認できないため再起動")
             next
@@ -939,11 +946,17 @@ module SnsMultipost
       return name if name
 
       status("Jotter: アカウント設定の表示を待機")
-      unless wait_for(timeout: @auth_timeout) { safe_evaluate(OPEN_ACCOUNT_JS) }
+      available = wait_for(timeout: @auth_timeout) do
+        # The display name can appear in the network view while the account
+        # button is still unavailable. Observe both before forcing a reload.
+        name = safe_evaluate(ACCOUNT_NAME_JS)
+        name || safe_evaluate(OPEN_ACCOUNT_JS)
+      end
+      unless available
         status("Jotter: アカウント設定を開けません")
         return nil
       end
-      wait_for(timeout: @auth_timeout) { safe_evaluate(ACCOUNT_NAME_JS) }
+      name || wait_for(timeout: @auth_timeout) { safe_evaluate(ACCOUNT_NAME_JS) }
     end
 
     def return_to_home

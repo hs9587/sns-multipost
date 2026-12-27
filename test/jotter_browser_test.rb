@@ -666,7 +666,7 @@ class JotterBrowserTest < Minitest::Test
       jotter.maintain_wallet_hold(check_interval: 1) { false }
     end
     assert_equal "restart failed", error.message
-    assert_equal [{ require_browser_id: false, reuse_tab: false, attempts: 1 }], attempts
+    assert_equal [{ require_browser_id: false, reuse_tab: false, retry_in_same_tab: true }], attempts
   end
 
   def test_disconnected_hold_skips_close_command_and_bounds_stalled_quit
@@ -685,15 +685,77 @@ class JotterBrowserTest < Minitest::Test
     jotter.define_singleton_method(:wallet_hold_route) { nil }
     jotter.define_singleton_method(:reap_chrome_process) { steps << :reap }
     jotter.define_singleton_method(:open_wallet_state) do |**options|
-      steps << [:restart, options.fetch(:attempts)]
+      steps << [:restart, options.fetch(:retry_in_same_tab)]
       raise "stop test"
     end
 
     assert_raises(RuntimeError) { jotter.maintain_wallet_hold(check_interval: 1) { false } }
-    assert_equal [:quit, :reap, [:restart, 1]], steps
+    assert_equal [:quit, :reap, [:restart, true]], steps
     assert_nil jotter.instance_variable_get(:@page)
     assert_nil jotter.instance_variable_get(:@browser)
     assert messages.any? { |message| message.include?("Chrome接続の終了がタイムアウト") }
+  end
+
+  def test_hold_recovery_retries_missing_account_ui_in_the_launched_tab
+    launches = 0
+    browser = FakeBrowser.new(account_open_failures: 2)
+    messages = []
+    jotter = client(browser, logger: ->(message) { messages << message })
+    jotter.instance_variable_set(:@owns_browser, true)
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches += 1
+      instance_variable_set(:@browser, browser)
+      browser.goto("https://secret.example/savepoint")
+    end
+
+    state = jotter.send(:open_wallet_state, require_browser_id: false, retry_in_same_tab: true)
+
+    assert_equal 1, launches
+    assert_equal "account-secret", state["accountId"]
+    assert_includes messages, "Jotter: アカウント表示名を確認できません"
+    assert_includes messages, "Jotter常駐hold: 同じタブでセーブポイント復元と本人確認を再試行"
+    assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
+  end
+
+  def test_hold_recovery_does_not_open_wallet_when_account_does_not_match
+    browser = FakeBrowser.new(network_tree_account_name: "another-account")
+    jotter = client(browser)
+
+    assert_raises(SnsMultipost::DeferredRetryError) do
+      jotter.send(:open_wallet_state, require_browser_id: false, retry_in_same_tab: true)
+    end
+    refute browser.evaluate(SnsMultipost::JotterBrowser::WALLET_ROUTE_JS)
+  end
+
+  def test_hold_recovery_does_not_launch_again_if_chrome_never_connects
+    launches = 0
+    jotter = SnsMultipost::JotterBrowser.new(savepoint_url: "https://secret.example/savepoint")
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches += 1
+      raise SnsMultipost::DeferredRetryError, "startup failed"
+    end
+
+    assert_raises(SnsMultipost::DeferredRetryError) do
+      jotter.send(:open_wallet_state, retry_in_same_tab: true)
+    end
+    assert_equal 1, launches
+  end
+
+  def test_account_name_appearing_during_button_wait_is_used
+    browser = FakeBrowser.new
+    probes = 0
+    browser.define_singleton_method(:evaluate) do |script, *args|
+      if script == SnsMultipost::JotterBrowser::ACCOUNT_NAME_JS
+        probes += 1
+        probes == 1 ? nil : "hs9587"
+      elsif script == SnsMultipost::JotterBrowser::OPEN_ACCOUNT_JS
+        raise "button must not be needed"
+      else
+        super(script, *args)
+      end
+    end
+
+    assert_equal "hs9587", client(browser).send(:read_account_name)
   end
 
   def test_wallet_verify_checks_identity_then_makes_den_available
