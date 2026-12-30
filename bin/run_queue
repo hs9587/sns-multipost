@@ -24,6 +24,7 @@ parser = SnsMultipost::Cli.parser(
 SnsMultipost::Cli.parse!(parser)
 SnsMultipost::Cli.reject_arguments!(parser)
 
+report_result = ->(*result) { SnsMultipost::Runner.write_result($stdout, *result) }
 results = nil
 acquired = SnsMultipost::RunLock.new.synchronize do
   root = File.expand_path("..", __dir__)
@@ -31,15 +32,12 @@ acquired = SnsMultipost::RunLock.new.synchronize do
   jobs = queue.pending
   ordinary_jobs, jotter_jobs = jobs.partition { |job| job.sns != "jotter" }
   runner = SnsMultipost::Runner.new(config: SnsMultipost::Config.load, queue: queue)
-  results = runner.run(ordinary_jobs)
+  results = runner.run(ordinary_jobs, &report_result)
   if jotter_jobs.any?
     jotter_acquired = SnsMultipost::JotterHoldControl.new(root: root).with_jotter_access do
-      results.concat(runner.run(jotter_jobs))
+      results.concat(runner.run(jotter_jobs, &report_result))
     end
     puts "skip: Jotter専用Chromeが別の処理で使用中です" unless jotter_acquired
-  end
-  results.each do |job, status, detail|
-    puts "#{status}\t#{job.sns}\t#{detail.inspect[0, 120]}"
   end
 end
 unless acquired

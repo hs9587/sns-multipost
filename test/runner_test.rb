@@ -4,6 +4,7 @@ require "config"
 require "job_queue"
 require "poster/all"
 require "delivery_error"
+require "stringio"
 
 class RunnerTest < Minitest::Test
   def test_default_deferred_retry_delay_is_thirty_minutes
@@ -38,6 +39,37 @@ class RunnerTest < Minitest::Test
       assert_equal 1, Dir[File.join(dir, "failed", "*.json")].size
       failed = JSON.parse(File.read(Dir[File.join(dir, "failed", "*.json")].first))
       assert_match(/poster 未実装/, failed["last_error"])
+    end
+  end
+
+  def test_finished_job_is_reported_even_if_the_next_job_interrupts_the_batch
+    Dir.mktmpdir do |dir|
+      name = "streamed-result-test"
+      output = StringIO.new
+      now = Time.new(2026, 12, 31, 5, 15, 2, "+09:00")
+      klass = Class.new(SnsMultipost::Poster::Base) do
+        def perform(job)
+          raise Interrupt if job.text == "interrupt"
+
+          { posted: true }
+        end
+      end
+      SnsMultipost::Poster::REGISTRY[name] = klass
+      queue = SnsMultipost::JobQueue.new(dir)
+      first = File.basename(queue.enqueue(SnsMultipost::Job.new(sns: name, text: "first"), now: now))
+      second = File.basename(queue.enqueue(SnsMultipost::Job.new(sns: name, text: "interrupt"), now: now + 1))
+      runner = SnsMultipost::Runner.new(config: SnsMultipost::Config.new({}), queue: queue)
+
+      assert_raises(Interrupt) do
+        runner.run { |*result| SnsMultipost::Runner.write_result(output, *result, now: now) }
+      end
+
+      assert File.file?(File.join(dir, "done", first))
+      assert File.file?(File.join(dir, "queue", second))
+      assert_includes output.string, "ok\t#{name}\t#{first}\t#{now.iso8601}\t{:posted=>true}"
+      refute_includes output.string, second
+    ensure
+      SnsMultipost::Poster::REGISTRY.delete(name)
     end
   end
 

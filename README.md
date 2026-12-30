@@ -44,6 +44,7 @@ Windows以外でもAPI部分はRubyで動作し得るが、専用Chrome操作と
 - 現在のThreads実運用は、画像付き投稿をInstagramから、テキストだけの投稿をFacebookから波及させる。Threads API投稿は波及停止時の予備・明示的なテスト経路として維持する
 - Tumblrの短命トークンとローテーション型refresh tokenは自動更新・永続化済み
 - Windowsタスクスケジューラによる `watch` → `run_queue` の定期実行は稼働実績あり。`bin/task_run` が両方の終了コードを記録し、`bin/task` で状態確認、登録・解除、有効化・一時停止ができる
+- 投稿結果はバッチの終了を待たず、ジョブごとに時刻・ファイル名付きで出力する。手動実行では端末、定期実行では `logs/cron.log` で確認できる
 - `bin/task en` / `bin/task dis` は、それぞれ `enable` / `disable` の短縮名として利用できる
 - `bin/task` は最後に記録した定期実行異常とdone最新時刻以降のfailedを表示し、`bin/failed_jobs` では古い保留分を含む履歴をページ指定して確認できる
 - Jotter.meの送信前に起きた安全に再試行できる一時障害は、ジョブを30分後まで保留して定期実行で1回だけ自動再試行する。`bin/task` は待機中のジョブと再試行予定時刻を表示し、2回目も失敗した場合は `failed/` へ移す
