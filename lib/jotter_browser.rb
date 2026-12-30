@@ -535,11 +535,11 @@ module SnsMultipost
       paths = Array(media_paths).first(1)
       wallet = nil
       unless paths.empty?
-        wallet = open_wallet_state(require_browser_id: false)
+        wallet = open_wallet_state(require_browser_id: false, reuse_after_account_failure: true)
         verify_wallet_identity!(wallet, expected_browser_id_fingerprint)
         wallet = verify_wallet_den(wallet, required_den: 90).fetch("after")
       else
-        open_authenticated_home
+        open_authenticated_home(reuse_after_account_failure: true)
       end
 
       return_to_home || raise("Jotterのホーム画面を確認できません")
@@ -747,8 +747,10 @@ module SnsMultipost
       safe_evaluate(WALLET_ROUTE_JS)
     end
 
-    def open_wallet_state(require_browser_id: true, reuse_tab: false, retry_in_same_tab: false)
-      open_authenticated_home(reuse_tab: reuse_tab, retry_in_same_tab: retry_in_same_tab)
+    def open_wallet_state(require_browser_id: true, reuse_tab: false, retry_in_same_tab: false,
+                          reuse_after_account_failure: false)
+      open_authenticated_home(reuse_tab: reuse_tab, retry_in_same_tab: retry_in_same_tab,
+                              reuse_after_account_failure: reuse_after_account_failure)
       goto_safely(WALLET_URL)
       last_state = nil
       ready = wait_for(timeout: @auth_timeout) do
@@ -804,14 +806,17 @@ module SnsMultipost
       WALLET_BALANCE_KEYS.all? { |key| den_number(balances[key]).zero? }
     end
 
-    def open_authenticated_home(reuse_tab: false, retry_in_same_tab: false)
+    def open_authenticated_home(reuse_tab: false, retry_in_same_tab: false,
+                                reuse_after_account_failure: false)
       attempts = retry_in_same_tab ? 2 : @savepoint_attempts
+      account_check_failed = false
       attempts.times do |index|
-        reuse_after_failure = retry_in_same_tab && index.positive?
+        reuse_after_failure = (retry_in_same_tab && index.positive?) || account_check_failed
         if reuse_after_failure
           break unless @page || @browser
 
-          status("Jotter常駐hold: 同じタブでセーブポイント復元と本人確認を再試行")
+          context = retry_in_same_tab ? "Jotter常駐hold" : "Jotter"
+          status("#{context}: 同じタブでセーブポイント復元と本人確認を再試行")
         end
         status("Jotter: セーブポイント復元を試行 #{index + 1}/#{attempts}")
         if @owns_browser && !reuse_tab && !reuse_after_failure
@@ -865,7 +870,12 @@ module SnsMultipost
           status("Jotter: ログイン済み画面からホームを再表示")
         end
         @sleeper.call(1)
-        next unless correct_account?(reload_on_unavailable: true)
+        unless correct_account?(reload_on_unavailable: true)
+          # Reuse the already connected tab for the rest of this job's
+          # attempts. Never relaunch Chrome just because the account UI failed.
+          account_check_failed = reuse_after_account_failure
+          next
+        end
 
         home_ready = return_to_home
         if home_ready

@@ -717,6 +717,51 @@ class JotterBrowserTest < Minitest::Test
     assert_includes messages, "Jotter: 期待するアカウント表示名と一致"
   end
 
+  def test_posts_retry_missing_account_ui_without_relaunching_chrome
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "photo.jpg")
+      File.write(path, "fake image")
+      [[], [path]].each do |images|
+        browser = FakeBrowser.new(account_open_failures: 2)
+        messages = []
+        jotter, launches = owned_post_client(browser, messages)
+
+        result = jotter.post(
+          text: "本人確認の再試行", media_paths: images,
+          expected_browser_id_fingerprint: Digest::SHA256.hexdigest("jotter-wallet-v1\0browser-secret")[0, 12])
+
+        assert_equal true, result[:posted]
+        assert_equal 1, launches.length
+        assert_equal 1, browser.confirm_clicks
+        assert_includes messages, "Jotter: 同じタブでセーブポイント復元と本人確認を再試行"
+      end
+    end
+  end
+
+  def test_post_account_mismatch_exhausts_existing_attempts_without_sending
+    browser = FakeBrowser.new(network_tree_account_name: "another-account")
+    messages = []
+    jotter, launches = owned_post_client(browser, messages)
+
+    assert_raises(SnsMultipost::DeferredRetryError) { jotter.post(text: "送らない") }
+    assert_equal 1, launches.length
+    assert_equal 3, messages.count("Jotter: 同じタブでセーブポイント復元と本人確認を再試行")
+    assert_nil browser.typed_text
+    assert_equal 0, browser.confirm_clicks
+  end
+
+  def owned_post_client(browser, messages)
+    launches = []
+    jotter = client(browser, logger: ->(message) { messages << message })
+    jotter.instance_variable_set(:@owns_browser, true)
+    jotter.define_singleton_method(:launch_uncontrolled_savepoint) do
+      launches << true
+      instance_variable_set(:@browser, browser)
+      browser.goto("https://secret.example/savepoint")
+    end
+    [jotter, launches]
+  end
+
   def test_hold_recovery_does_not_open_wallet_when_account_does_not_match
     browser = FakeBrowser.new(network_tree_account_name: "another-account")
     jotter = client(browser)
